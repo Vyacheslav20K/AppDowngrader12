@@ -114,18 +114,26 @@ jobs:
       - name: Install Linux iOS Toolchain
         run: |
           set -e
-          mkdir -p "$THEOS/toolchain/linux/iphone"
+          rm -rf "$THEOS/toolchain/linux/iphone" /tmp/tc_extract
+          mkdir -p "$THEOS/toolchain/linux/iphone/bin"
+
           curl -fL "https://github.com/CRKatri/llvm-project/releases/download/swift-5.3.2-RELEASE/swift-5.3.2-RELEASE-ubuntu20.04.tar.zst" -o /tmp/tc.tar.zst || true
+          FOUND_CLANG=""
           if [ -s /tmp/tc.tar.zst ]; then
             mkdir -p /tmp/tc_extract
-            tar --zstd -xf /tmp/tc.tar.zst -C /tmp/tc_extract
+            tar --zstd -xf /tmp/tc.tar.zst -C /tmp/tc_extract || true
             rm -f /tmp/tc.tar.zst
-            SUBDIR=$(find /tmp/tc_extract -maxdepth 2 -name "bin" -type d | head -n 1 | xargs dirname 2>/dev/null || true)
-            if [ -n "$SUBDIR" ]; then
-              cp -rn "$SUBDIR"/* "$THEOS/toolchain/linux/iphone/" 2>/dev/null || true
-            fi
+            FOUND_CLANG=$(find /tmp/tc_extract -type f -name "clang" -executable 2>/dev/null | head -n 1 || true)
+          fi
+
+          if [ -n "$FOUND_CLANG" ]; then
+            TC_ROOT=$(dirname "$(dirname "$FOUND_CLANG")")
+            echo "Found toolchain root: $TC_ROOT"
+            cp -rn "$TC_ROOT"/* "$THEOS/toolchain/linux/iphone/" 2>/dev/null || true
             rm -rf /tmp/tc_extract
           else
+            rm -rf /tmp/tc_extract "$THEOS/toolchain/linux/iphone"
+            mkdir -p "$THEOS/toolchain/linux/iphone"
             curl -fL "https://github.com/sbingner/llvm-project/releases/latest/download/linux-ios-arm64e-clang-toolchain.tar.lzma" -o toolchain.tar.lzma
             tar --lzma -xf toolchain.tar.lzma -C "$THEOS/toolchain/linux/iphone" --strip-components=1 || tar --lzma -xf toolchain.tar.lzma -C "$THEOS/toolchain/linux/iphone"
             rm -f toolchain.tar.lzma
