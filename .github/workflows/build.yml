@@ -69,10 +69,10 @@ jobs:
 
           sudo ldconfig || true
 
-      - name: Setup SDK, headers and toolchain (without Theos)
+      - name: Setup SDK, headers, logos and toolchain (without Theos)
         run: |
           set -e
-          mkdir -p "$SDK_ROOT" "$TC_ROOT/bin" /tmp/vendor_inc /tmp/vendor_lib
+          mkdir -p "$SDK_ROOT" "$TC_ROOT/bin" /tmp/vendor_inc /tmp/vendor_lib /tmp/logos
 
           curl -fL "https://github.com/theos/headers/archive/refs/heads/master.tar.gz" -o /tmp/headers.tar.gz
           tar -xzf /tmp/headers.tar.gz -C /tmp/vendor_inc --strip-components=1
@@ -81,6 +81,10 @@ jobs:
           curl -fL "https://github.com/theos/lib/archive/refs/heads/master.tar.gz" -o /tmp/lib.tar.gz
           tar -xzf /tmp/lib.tar.gz -C /tmp/vendor_lib --strip-components=1
           rm -f /tmp/lib.tar.gz
+
+          curl -fL "https://github.com/theos/logos/archive/refs/heads/master.tar.gz" -o /tmp/logos.tar.gz
+          tar -xzf /tmp/logos.tar.gz -C /tmp/logos --strip-components=1
+          rm -f /tmp/logos.tar.gz
 
           curl -fL "https://github.com/theos/sdks/archive/refs/heads/master.zip" -o /tmp/sdks.zip
           unzip -qo /tmp/sdks.zip -d /tmp
@@ -123,7 +127,8 @@ jobs:
             exit 1
           fi
 
-          LOGOS_PL=$(find /tmp/vendor_inc -name "logos.pl" 2>/dev/null | head -n 1 || true)
+          LOGOS_PL=$(find /tmp/logos -name "logos.pl" 2>/dev/null | head -n 1 || true)
+          echo "LOGOS_PL=$LOGOS_PL"
 
           OBJS=""
           IDX=0
@@ -132,7 +137,7 @@ jobs:
             case "$src" in
               *.xm|*.x)
                 if [ -z "$LOGOS_PL" ]; then
-                  echo "Found Logos file $src, but logos.pl was not found in vendor headers."
+                  echo "Found Logos file $src, but logos.pl was not found in /tmp/logos."
                   exit 1
                 fi
                 compile_target="/tmp/build_out/logos_${IDX}.mm"
