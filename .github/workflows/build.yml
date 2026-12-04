@@ -105,6 +105,8 @@ jobs:
           rm -rf sdks-master sdks.zip
           ls -la "$THEOS/sdks"
 
+          find "$THEOS/sdks" -type f -name "*.h" -exec grep -l "NS_SWIFT_SENDABLE" {} + 2>/dev/null | xargs -r sed -i 's/NS_SWIFT_SENDABLE//g' || true
+
       - name: Install Linux iOS Toolchain
         run: |
           set -e
@@ -149,7 +151,7 @@ jobs:
           [ -n "$CLANG_RES_INC" ] && EXTRA_INC="$EXTRA_INC -isystem $CLANG_RES_INC"
           [ -d "$SDK_SYS_INC" ] && EXTRA_INC="$EXTRA_INC -isystem $SDK_SYS_INC"
 
-          COMMON_FLAGS="-fno-modules -D_LIBCPP_DISABLE_AVAILABILITY '-DNS_SWIFT_SENDABLE=' '-DNS_FORMAT_ARGUMENT(A)=' -include stdint.h $EXTRA_INC"
+          COMMON_FLAGS="-fno-modules -D_LIBCPP_DISABLE_AVAILABILITY -DNS_FORMAT_ARGUMENT(A)= -include stdint.h $EXTRA_INC"
           THEOS="$THEOS" \
           ADDITIONAL_CFLAGS="$COMMON_FLAGS" \
           ADDITIONAL_CCFLAGS="$COMMON_FLAGS" \
