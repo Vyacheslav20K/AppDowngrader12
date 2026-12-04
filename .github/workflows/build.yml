@@ -40,7 +40,8 @@ jobs:
             "$THEOS/vendor/lib" \
             "$THEOS/toolchain/linux/iphone/bin" \
             "$THEOS/sdks/iPhoneOS12.4.sdk/System/Library/Frameworks" \
-            "$THEOS/sdks/iPhoneOS12.4.sdk/usr/include"
+            "$THEOS/sdks/iPhoneOS12.4.sdk/usr/include" \
+            "$THEOS/include"
 
           curl -fL "https://github.com/theos/theos/archive/refs/heads/master.tar.gz" -o theos.tar.gz || true
           if [ -s theos.tar.gz ]; then
@@ -72,21 +73,8 @@ jobs:
             rm -rf sdks-master sdks.zip
           fi
 
-          mkdir -p "$THEOS/include"
           if [ ! -f "$THEOS/include/substrate.h" ]; then
-            cat <<'EOF' > "$THEOS/include/substrate.h"
-            #pragma once
-            #include <objc/runtime.h>
-            #include <objc/message.h>
-            #ifdef __cplusplus
-            extern "C" {
-            #endif
-            void MSHookMessageEx(Class _class, SEL message, IMP hook, IMP *old);
-            void MSHookFunction(void *symbol, void *hook, void **old);
-            #ifdef __cplusplus
-            }
-            #endif
-            EOF
+            printf '#pragma once\n#include <objc/runtime.h>\n#include <objc/message.h>\n#ifdef __cplusplus\nextern "C" {\n#endif\nvoid MSHookMessageEx(Class _class, SEL message, IMP hook, IMP *old);\nvoid MSHookFunction(void *symbol, void *hook, void **old);\n#ifdef __cplusplus\n}\n#endif\n' > "$THEOS/include/substrate.h"
           fi
 
       - name: Build tweak binaries & gzip .deb
