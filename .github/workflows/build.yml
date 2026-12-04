@@ -32,7 +32,7 @@ jobs:
           set -e
           sudo apt-get update -qq
           sudo apt-get install -y -qq \
-            fakeroot dpkg-dev apt-utils bzip2 gzip xz-utils lzma \
+            fakeroot dpkg-dev bzip2 gzip xz-utils lzma \
             curl unzip tar perl python3 libxml2 libtinfo6 || true
 
           sudo mkdir -p /usr/local/lib/tinfo5 /usr/local/lib/xml2
@@ -200,16 +200,48 @@ jobs:
           gzip -9c Packages > Packages.gz
           bzip2 -9c Packages > Packages.bz2
 
-          apt-ftparchive \
-            -o "APT::FTPArchive::Release::Origin=Vyacheslav20K Repo" \
-            -o "APT::FTPArchive::Release::Label=Vyacheslav20K Repo" \
-            -o "APT::FTPArchive::Release::Suite=stable" \
-            -o "APT::FTPArchive::Release::Version=1.0" \
-            -o "APT::FTPArchive::Release::Codename=ios" \
-            -o "APT::FTPArchive::Release::Architectures=iphoneos-arm" \
-            -o "APT::FTPArchive::Release::Components=main" \
-            -o "APT::FTPArchive::Release::Description=Vyacheslav20K Repo for iOS 12" \
-            release . > Release
+          python3 - << 'PY'
+          import hashlib, os
+          from datetime import datetime, timezone
+
+          files = ["Packages", "Packages.gz", "Packages.bz2"]
+          entries = []
+          for name in files:
+              if os.path.exists(name):
+                  with open(name, "rb") as f:
+                      data = f.read()
+                  size = len(data)
+                  md5 = hashlib.md5(data).hexdigest()
+                  sha1 = hashlib.sha1(data).hexdigest()
+                  sha256 = hashlib.sha256(data).hexdigest()
+                  entries.append((name, size, md5, sha1, sha256))
+
+          date_str = datetime.now(timezone.utc).strftime("%a, %d %b %Y %H:%M:%S +0000")
+          lines = [
+              "Origin: Vyacheslav20K Repo",
+              "Label: Vyacheslav20K Repo",
+              "Suite: stable",
+              "Version: 1.0",
+              "Codename: ios",
+              f"Date: {date_str}",
+              "Architectures: iphoneos-arm",
+              "Components: main",
+              "Description: Vyacheslav20K Repo for iOS 12",
+          ]
+
+          def add_hashes(title, idx):
+              lines.append(f"{title}:")
+              for name, size, _, _, _ in entries:
+                  h = entries[[x[0] for x in entries].index(name)][idx]
+                  lines.append(f" {h} {size:16d} {name}")
+
+          add_hashes("MD5Sum", 2)
+          add_hashes("SHA1", 3)
+          add_hashes("SHA256", 4)
+
+          with open("Release", "w", encoding="utf-8") as f:
+              f.write("\n".join(lines) + "\n")
+          PY
 
           ls -la
 
