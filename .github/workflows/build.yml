@@ -1,0 +1,85 @@
+name: Build & Publish APT Repo
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install build & APT repo tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y fakeroot dpkg-dev apt-utils bzip2 gzip curl unzip clang lld git
+
+      - name: Setup Theos and iOS SDK
+        run: |
+          export THEOS=~/theos
+          git clone --recursive https://github.com/theos/theos.git $THEOS
+          curl -LO https://github.com/theos/sdks/archive/master.zip
+          unzip -q master.zip
+          mv sdks-master/*.sdk $THEOS/sdks/
+          rm -rf sdks-master master.zip
+
+      - name: Build .deb package
+        run: |
+          export THEOS=~/theos
+          make package FINALPACKAGE=1
+
+      - name: Prepare APT repository structure
+        run: |
+          mkdir -p repo/debs
+          cp packages/*.deb repo/debs/
+          cd repo
+
+          dpkg-scanpackages --multiversion debs > Packages
+          gzip -9c Packages > Packages.gz
+          bzip2 -9c Packages > Packages.bz2
+
+          apt-ftparchive \
+            -o "APT::FTPArchive::Release::Origin=Vyacheslav20K Repo" \
+            -o "APT::FTPArchive::Release::Label=Vyacheslav20K Repo" \
+            -o "APT::FTPArchive::Release::Suite=stable" \
+            -o "APT::FTPArchive::Release::Version=1.0" \
+            -o "APT::FTPArchive::Release::Codename=ios" \
+            -o "APT::FTPArchive::Release::Architectures=iphoneos-arm" \
+            -o "APT::FTPArchive::Release::Components=main" \
+            -o "APT::FTPArchive::Release::Description=Vyacheslav20K Repo for iOS 12" \
+            release . > Release
+
+      - name: Upload .deb artifact (backup)
+        uses: actions/upload-artifact@v4
+        with:
+          name: AppDowngrader12-deb
+          path: packages/*.deb
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: ./repo
+
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
