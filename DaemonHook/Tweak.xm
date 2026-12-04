@@ -2,19 +2,37 @@
 
 #define SHARED_PATH @"/tmp/com.vyacheslav20k.downgrader.plist"
 
+static NSNumber *gCachedBuildID = nil;
+static NSTimeInterval gCachedUntil = 0;
+
 static NSNumber *consumeTargetBuildID(void) {
+    NSTimeInterval now = [[NSDate date] timeIntervalSince1970];
+
+    if (gCachedBuildID && now < gCachedUntil) {
+        return gCachedBuildID;
+    }
+
+    NSFileManager *fm = [NSFileManager defaultManager];
+    if (![fm fileExistsAtPath:SHARED_PATH]) {
+        return nil;
+    }
+
     NSDictionary *data = [NSDictionary dictionaryWithContentsOfFile:SHARED_PATH];
+    [fm removeItemAtPath:SHARED_PATH error:nil];
+
     if (!data) return nil;
 
     NSNumber *buildID = data[@"TargetBuildID"];
     NSTimeInterval ts = [data[@"Timestamp"] doubleValue];
-    NSTimeInterval now = [[NSDate date] timeIntervalSince1970];
-
-    [[NSFileManager defaultManager] removeItemAtPath:SHARED_PATH error:nil];
 
     if (buildID && [buildID longLongValue] > 0 && (now - ts) < 20.0) {
+        gCachedBuildID = buildID;
+        gCachedUntil = now + 5.0;
         return buildID;
     }
+
+    gCachedBuildID = nil;
+    gCachedUntil = 0;
     return nil;
 }
 
