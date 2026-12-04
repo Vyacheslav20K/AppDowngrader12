@@ -116,18 +116,17 @@ jobs:
 
           MATH_H="$THEOS/toolchain/linux/iphone/include/c++/v1/math.h"
           if [ -f "$MATH_H" ] && ! grep -q "APP_DOWNGRADER12_GLOBAL_MATH_FIX" "$MATH_H"; then
-            cat <<'EOF' > /tmp/math_shim.h
-/* APP_DOWNGRADER12_GLOBAL_MATH_FIX */
-#ifdef __cplusplus
-extern "C" {
-#endif
-long labs(long) __attribute__((nothrow));
-long long llabs(long long) __attribute__((nothrow));
-float fabsf(float) __attribute__((nothrow));
-#ifdef __cplusplus
-}
-#endif
-EOF
+            printf '%s\n' \
+              '/* APP_DOWNGRADER12_GLOBAL_MATH_FIX */' \
+              '#ifdef __cplusplus' \
+              'extern "C" {' \
+              '#endif' \
+              'long labs(long) __attribute__((nothrow));' \
+              'long long llabs(long long) __attribute__((nothrow));' \
+              'float fabsf(float) __attribute__((nothrow));' \
+              '#ifdef __cplusplus' \
+              '}' \
+              '#endif' > /tmp/math_shim.h
             cat "$MATH_H" >> /tmp/math_shim.h
             mv /tmp/math_shim.h "$MATH_H"
           fi
