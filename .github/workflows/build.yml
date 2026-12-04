@@ -123,12 +123,12 @@ jobs:
           rm -rf .theos /tmp/module-cache
           THEOS="$THEOS" make clean || true
 
-          COMMON_FLAGS="-fno-modules -D_LIBCPP_DISABLE_AVAILABILITY -include stdlib.h -include math.h"
+          COMMON_FLAGS="-fno-modules -D_LIBCPP_DISABLE_AVAILABILITY"
           THEOS="$THEOS" \
           ADDITIONAL_CFLAGS="$COMMON_FLAGS" \
           ADDITIONAL_CCFLAGS="$COMMON_FLAGS" \
           ADDITIONAL_OBJCFLAGS="$COMMON_FLAGS" \
-          make -j1 package FINALPACKAGE=1
+          make -j1 package FINALPACKAGE=1 2>&1 | tee /tmp/build.log
 
           mkdir -p packages
           cp -f .theos/obj/*.deb packages/
@@ -138,6 +138,12 @@ jobs:
           test -n "$DEB_FILE" && test -s "$DEB_FILE"
           echo "=== Contents of $DEB_FILE ==="
           dpkg-deb -c "$DEB_FILE"
+
+      - name: Show compiler errors if build failed
+        if: failure()
+        run: |
+          echo "=== First 60 error lines ==="
+          grep -n -C 2 "error:" /tmp/build.log | head -n 80 || true
 
       - name: Prepare APT repository structure
         run: |
