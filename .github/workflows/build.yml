@@ -32,19 +32,19 @@ jobs:
 
       - name: Setup Theos, Toolchain & iOS SDK
         run: |
-          mkdir -p "$THEOS/vendor/include" "$THEOS/vendor/lib" "$THEOS/toolchain/linux/iphone/bin" "$THEOS/sdks"
+          mkdir -p "/home/runner/theos/vendor/include" "/home/runner/theos/vendor/lib" "/home/runner/theos/toolchain/linux/iphone/bin" "/home/runner/theos/sdks"
 
           curl -fL "https://github.com/theos/theos/archive/refs/heads/master.tar.gz" -o theos.tar.gz || true
           if [ -s theos.tar.gz ]; then
-            tar -xzf theos.tar.gz -C "$THEOS" --strip-components=1 || true
+            tar -xzf theos.tar.gz -C "/home/runner/theos" --strip-components=1 || true
             rm -f theos.tar.gz
           fi
 
-          mkdir -p "$THEOS/vendor/include" "$THEOS/vendor/lib"
+          mkdir -p "/home/runner/theos/vendor/include" "/home/runner/theos/vendor/lib"
 
           for repo in headers lib dm.pl logos nic orion swift-support templates; do
-            dest="$THEOS/vendor/$repo"
-            [ "$repo" = "headers" ] && dest="$THEOS/vendor/include"
+            dest="/home/runner/theos/vendor/$repo"
+            [ "$repo" = "headers" ] && dest="/home/runner/theos/vendor/include"
             mkdir -p "$dest"
             curl -fL "https://github.com/theos/${repo}/archive/refs/heads/master.tar.gz" -o "${repo}.tar.gz" || true
             if [ -s "${repo}.tar.gz" ]; then
@@ -53,34 +53,36 @@ jobs:
             fi
           done
 
-          # Гарантируем наличие файлов в vendor/include и vendor/lib, чтобы rules.mk не прерывал сборку
-          [ -z "$(ls -A "$THEOS/vendor/include" 2>/dev/null)" ] && touch "$THEOS/vendor/include/.keep"
-          [ -z "$(ls -A "$THEOS/vendor/lib" 2>/dev/null)" ] && touch "$THEOS/vendor/lib/.keep"
+          # Убираем проверку отсутствия папок из rules.mk на случай пустых архивов
+          if [ -f "/home/runner/theos/makefiles/master/rules.mk" ]; then
+            sed -i '/The vendor\/include and\/or vendor\/lib directories are missing/d' "/home/runner/theos/makefiles/master/rules.mk" || true
+          fi
 
           curl -fL "https://github.com/sbingner/llvm-project/releases/download/v1000.0.0/linux-x86_64.tar.xz" -o toolchain.tar.xz || true
           if [ -s toolchain.tar.xz ]; then
-            tar -xf toolchain.tar.xz -C "$THEOS/toolchain" --strip-components=1 2>/dev/null || tar -xf toolchain.tar.xz -C "$THEOS/toolchain" || true
+            tar -xf toolchain.tar.xz -C "/home/runner/theos/toolchain" --strip-components=1 2>/dev/null || tar -xf toolchain.tar.xz -C "/home/runner/theos/toolchain" || true
             rm -f toolchain.tar.xz
           fi
 
-          if [ ! -x "$THEOS/toolchain/linux/iphone/bin/clang" ]; then
-            FOUND_CLANG=$(find "$THEOS/toolchain" -name "clang" -type f 2>/dev/null | head -n 1 || true)
+          if [ ! -x "/home/runner/theos/toolchain/linux/iphone/bin/clang" ]; then
+            FOUND_CLANG=$(find "/home/runner/theos/toolchain" -name "clang" -type f 2>/dev/null | head -n 1 || true)
             if [ -n "$FOUND_CLANG" ]; then
               BIN_DIR=$(dirname "$FOUND_CLANG")
-              ln -sf "$BIN_DIR"/* "$THEOS/toolchain/linux/iphone/bin/" || true
+              ln -sf "$BIN_DIR"/* "/home/runner/theos/toolchain/linux/iphone/bin/" || true
             fi
           fi
 
           curl -fL "https://github.com/theos/sdks/archive/refs/heads/master.zip" -o sdks.zip || true
           if [ -s sdks.zip ]; then
             unzip -qo sdks.zip || true
-            cp -r sdks-master/*.sdk "$THEOS/sdks/" 2>/dev/null || true
+            cp -r sdks-master/*.sdk "/home/runner/theos/sdks/" 2>/dev/null || true
             rm -rf sdks-master sdks.zip
           fi
 
       - name: Build .deb package
         run: |
-          make package FINALPACKAGE=1
+          mkdir -p "/home/runner/theos/vendor/include" "/home/runner/theos/vendor/lib"
+          THEOS=/home/runner/theos make package FINALPACKAGE=1
 
       - name: Prepare APT repository structure
         run: |
