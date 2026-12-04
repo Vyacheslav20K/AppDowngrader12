@@ -123,9 +123,9 @@ jobs:
           rm -rf .theos /tmp/module-cache
           THEOS="$THEOS" make clean || true
           THEOS="$THEOS" \
-          ADDITIONAL_CFLAGS="-fno-modules -fno-objc-modules" \
-          ADDITIONAL_CCFLAGS="-fno-modules -fno-objc-modules" \
-          ADDITIONAL_OBJCFLAGS="-fno-modules -fno-objc-modules" \
+          ADDITIONAL_CFLAGS="-fno-modules" \
+          ADDITIONAL_CCFLAGS="-fno-modules" \
+          ADDITIONAL_OBJCFLAGS="-fno-modules" \
           make -j1 package FINALPACKAGE=1
 
           mkdir -p packages
