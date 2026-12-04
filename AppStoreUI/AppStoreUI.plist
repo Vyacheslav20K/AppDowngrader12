@@ -1,13 +1,8 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-	<key>Filter</key>
-	<dict>
-		<key>Bundles</key>
-		<array>
-			<string>com.apple.AppStore</string>
-		</array>
-	</dict>
-</dict>
-</plist>
+include $(THEOS)/makefiles/common.mk
+
+TWEAK_NAME = AppDowngrader12UI
+AppDowngrader12UI_FILES = Tweak.xm
+AppDowngrader12UI_CFLAGS = -fobjc-arc
+AppDowngrader12UI_FRAMEWORKS = UIKit Foundation
+
+include $(THEOS_MAKE_PATH)/tweak.mk
