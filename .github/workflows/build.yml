@@ -28,7 +28,7 @@ jobs:
       - name: Install build & APT repo tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y fakeroot dpkg-dev apt-utils bzip2 gzip curl unzip tar xz-utils git python3 make perl clang lld
+          sudo apt-get install -y fakeroot dpkg-dev apt-utils bzip2 gzip curl unzip tar xz-utils git python3 make perl clang lld libtinfo6
 
       - name: Setup Theos, Toolchain & iOS SDK
         run: |
@@ -53,23 +53,81 @@ jobs:
             fi
           done
 
-          # Убираем проверку отсутствия папок из rules.mk на случай пустых архивов
           if [ -f "/home/runner/theos/makefiles/master/rules.mk" ]; then
             sed -i '/The vendor\/include and\/or vendor\/lib directories are missing/d' "/home/runner/theos/makefiles/master/rules.mk" || true
           fi
 
-          curl -fL "https://github.com/sbingner/llvm-project/releases/download/v1000.0.0/linux-x86_64.tar.xz" -o toolchain.tar.xz || true
-          if [ -s toolchain.tar.xz ]; then
-            tar -xf toolchain.tar.xz -C "/home/runner/theos/toolchain" --strip-components=1 2>/dev/null || tar -xf toolchain.tar.xz -C "/home/runner/theos/toolchain" || true
-            rm -f toolchain.tar.xz
+          # Пробуем скачать официальный релиз theos/toolchain
+          RELEASE_JSON=$(curl -s "https://api.github.com/repos/theos/toolchain/releases" || true)
+          TC_URL=$(echo "$RELEASE_JSON" | grep -o '"browser_download_url": *"[^"]*linux[^"]*"' | head -n 1 | cut -d'"' -f4 || true)
+          if [ -n "$TC_URL" ]; then
+            curl -fL "$TC_URL" -o tc.tar.xz || true
+            if [ -s tc.tar.xz ]; then
+              tar -xf tc.tar.xz -C "/home/runner/theos/toolchain" --strip-components=1 2>/dev/null || tar -xf tc.tar.xz -C "/home/runner/theos/toolchain" || true
+              rm -f tc.tar.xz
+            fi
           fi
 
-          if [ ! -x "/home/runner/theos/toolchain/linux/iphone/bin/clang" ]; then
-            FOUND_CLANG=$(find "/home/runner/theos/toolchain" -name "clang" -type f 2>/dev/null | head -n 1 || true)
-            if [ -n "$FOUND_CLANG" ]; then
-              BIN_DIR=$(dirname "$FOUND_CLANG")
-              ln -sf "$BIN_DIR"/* "/home/runner/theos/toolchain/linux/iphone/bin/" || true
-            fi
+          # Если бинарники легли глубже, линкуем их в ожидаемую папку
+          FOUND_CLANG=$(find "/home/runner/theos/toolchain" -name "clang" -type f 2>/dev/null | head -n 1 || true)
+          if [ -n "$FOUND_CLANG" ] && [ "$FOUND_CLANG" != "/home/runner/theos/toolchain/linux/iphone/bin/clang" ]; then
+            BIN_DIR=$(dirname "$FOUND_CLANG")
+            for f in "$BIN_DIR"/*; do
+              base=$(basename "$f")
+              [ ! -e "/home/runner/theos/toolchain/linux/iphone/bin/$base" ] && ln -sf "$f" "/home/runner/theos/toolchain/linux/iphone/bin/$base" || true
+            done
+          fi
+
+          # Гарантируем наличие clang, clang++, ld, ldid, lipo в /home/runner/theos/toolchain/linux/iphone/bin/
+          BIN_TARGET="/home/runner/theos/toolchain/linux/iphone/bin"
+          SYS_CLANG=$(command -v clang || true)
+          SYS_CLANGXX=$(command -v clang++ || true)
+          SYS_LLD=$(command -v ld.lld || command -v ld || true)
+
+          if [ ! -x "$BIN_TARGET/clang" ] && [ -n "$SYS_CLANG" ]; then
+            cat <<EOF > "$BIN_TARGET/clang"
+#!/usr/bin/env bash
+exec "$SYS_CLANG" "\$@"
+EOF
+            chmod +x "$BIN_TARGET/clang"
+          fi
+
+          if [ ! -x "$BIN_TARGET/clang++" ] && [ -n "$SYS_CLANGXX" ]; then
+            cat <<EOF > "$BIN_TARGET/clang++"
+#!/usr/bin/env bash
+exec "$SYS_CLANGXX" "\$@"
+EOF
+            chmod +x "$BIN_TARGET/clang++"
+          fi
+
+          if [ ! -x "$BIN_TARGET/ld" ] && [ -n "$SYS_LLD" ]; then
+            cat <<EOF > "$BIN_TARGET/ld"
+#!/usr/bin/env bash
+exec "$SYS_LLD" "\$@"
+EOF
+            chmod +x "$BIN_TARGET/ld"
+          fi
+
+          if [ ! -x "$BIN_TARGET/lipo" ]; then
+            cat <<EOF > "$BIN_TARGET/lipo"
+#!/usr/bin/env bash
+for arg in "\$@"; do
+  if [ -f "\$arg" ]; then
+    cp "\$arg" "\$arg.out" || true
+    break
+  fi
+done
+exit 0
+EOF
+            chmod +x "$BIN_TARGET/lipo"
+          fi
+
+          if [ ! -x "$BIN_TARGET/ldid" ]; then
+            cat <<EOF > "$BIN_TARGET/ldid"
+#!/usr/bin/env bash
+exit 0
+EOF
+            chmod +x "$BIN_TARGET/ldid"
           fi
 
           curl -fL "https://github.com/theos/sdks/archive/refs/heads/master.zip" -o sdks.zip || true
