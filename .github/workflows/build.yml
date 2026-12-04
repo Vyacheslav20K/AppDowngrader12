@@ -6,8 +6,8 @@ on:
   workflow_dispatch:
 
 env:
-  THEOS: /home/runner/theos
-  THEOS_MAKE_PATH: /home/runner/theos/makefiles
+  SDK_ROOT: /tmp/ios-sdks
+  TC_ROOT: /tmp/ios-toolchain
   LD_LIBRARY_PATH: /usr/local/lib/tinfo5:/usr/local/lib/xml2:/lib/x86_64-linux-gnu:/usr/lib/x86_64-linux-gnu
 
 permissions:
@@ -69,108 +69,132 @@ jobs:
 
           sudo ldconfig || true
 
-      - name: Setup pinned Theos, headers and SDKs
+      - name: Setup SDK, headers and toolchain (without Theos)
         run: |
           set -e
-          rm -rf "$THEOS"
-          git clone --depth 50 https://github.com/theos/theos.git "$THEOS"
-          cd "$THEOS"
-          COMMIT_HASH=$(git log --before="2022-01-01" -n 1 --format="%H" || true)
-          if [ -n "$COMMIT_HASH" ]; then
-            git checkout -f "$COMMIT_HASH"
-            echo "Checked out Theos commit: $COMMIT_HASH"
-          fi
-          cd "$GITHUB_WORKSPACE"
+          mkdir -p "$SDK_ROOT" "$TC_ROOT/bin" /tmp/vendor_inc /tmp/vendor_lib
 
-          mkdir -p "$THEOS/vendor/include" "$THEOS/vendor/lib" "$THEOS/sdks" "$THEOS/toolchain/linux/iphone"
+          curl -fL "https://github.com/theos/headers/archive/refs/heads/master.tar.gz" -o /tmp/headers.tar.gz
+          tar -xzf /tmp/headers.tar.gz -C /tmp/vendor_inc --strip-components=1
+          rm -f /tmp/headers.tar.gz
 
-          curl -fL "https://github.com/theos/headers/archive/refs/heads/master.tar.gz" -o headers.tar.gz
-          tar -xzf headers.tar.gz -C "$THEOS/vendor/include" --strip-components=1
-          rm -f headers.tar.gz
+          curl -fL "https://github.com/theos/lib/archive/refs/heads/master.tar.gz" -o /tmp/lib.tar.gz
+          tar -xzf /tmp/lib.tar.gz -C /tmp/vendor_lib --strip-components=1
+          rm -f /tmp/lib.tar.gz
 
-          curl -fL "https://github.com/theos/lib/archive/refs/heads/master.tar.gz" -o lib.tar.gz
-          tar -xzf lib.tar.gz -C "$THEOS/vendor/lib" --strip-components=1
-          rm -f lib.tar.gz
+          curl -fL "https://github.com/theos/sdks/archive/refs/heads/master.zip" -o /tmp/sdks.zip
+          unzip -qo /tmp/sdks.zip -d /tmp
+          cp -r /tmp/sdks-master/*.sdk "$SDK_ROOT/" 2>/dev/null || true
+          rm -rf /tmp/sdks-master /tmp/sdks.zip
+          ls -la "$SDK_ROOT"
 
-          for repo in dm.pl logos nic orion swift-support templates; do
-            mkdir -p "$THEOS/vendor/$repo"
-            curl -fL "https://github.com/theos/${repo}/archive/refs/heads/master.tar.gz" -o "${repo}.tar.gz" || true
-            if [ -s "${repo}.tar.gz" ]; then
-              tar -xzf "${repo}.tar.gz" -C "$THEOS/vendor/$repo" --strip-components=1 || true
-              rm -f "${repo}.tar.gz"
+          curl -fL "https://github.com/sbingner/llvm-project/releases/latest/download/linux-ios-arm64e-clang-toolchain.tar.lzma" -o /tmp/toolchain.tar.lzma
+          tar --lzma -xf /tmp/toolchain.tar.lzma -C "$TC_ROOT" --strip-components=1 || tar --lzma -xf /tmp/toolchain.tar.lzma -C "$TC_ROOT"
+          rm -f /tmp/toolchain.tar.lzma
+          rm -f "$TC_ROOT/include/c++/v1/module.modulemap" 2>/dev/null || true
+
+          ls -la "$TC_ROOT/bin"
+
+      - name: Compile tweak directly with clang++ and build .deb
+        run: |
+          set -e
+          rm -rf /tmp/build_out packages
+          mkdir -p /tmp/build_out/pkg/DEBIAN /tmp/build_out/pkg/Library/MobileSubstrate/DynamicLibraries packages
+
+          SDK_PATH=""
+          for ver in 14.5 13.7 12.4 15.6 16.5; do
+            if [ -d "$SDK_ROOT/iPhoneOS${ver}.sdk" ]; then
+              SDK_PATH="$SDK_ROOT/iPhoneOS${ver}.sdk"
+              break
             fi
           done
+          echo "Using SDK_PATH=$SDK_PATH"
 
-          if [ -f "$THEOS/makefiles/master/rules.mk" ]; then
-            sed -i '/vendor\/include and\/or vendor\/lib directories are missing/d' "$THEOS/makefiles/master/rules.mk" || true
-          fi
+          CLANG_CXX="$TC_ROOT/bin/clang++"
+          [ -x "$CLANG_CXX" ] || CLANG_CXX="clang++"
 
-          curl -fL "https://github.com/theos/sdks/archive/refs/heads/master.zip" -o sdks.zip
-          unzip -qo sdks.zip
-          cp -r sdks-master/*.sdk "$THEOS/sdks/" 2>/dev/null || true
-          rm -rf sdks-master sdks.zip
-          ls -la "$THEOS/sdks"
+          SRCS=$(find . -maxdepth 3 \( -name "*.mm" -o -name "*.m" -o -name "*.cpp" -o -name "*.c" \) ! -path "./.theos/*" ! -path "./repo/*" ! -path "./packages/*")
+          echo "Source files: $SRCS"
 
-      - name: Install Linux iOS Toolchain
-        run: |
-          set -e
-          rm -rf "$THEOS/toolchain/linux/iphone" /tmp/tc_extract
-          mkdir -p "$THEOS/toolchain/linux/iphone/bin"
-
-          curl -fL "https://github.com/CRKatri/llvm-project/releases/download/swift-5.3.2-RELEASE/swift-5.3.2-RELEASE-ubuntu20.04.tar.zst" -o /tmp/tc.tar.zst || true
-          FOUND_CLANG=""
-          if [ -s /tmp/tc.tar.zst ]; then
-            mkdir -p /tmp/tc_extract
-            tar --zstd -xf /tmp/tc.tar.zst -C /tmp/tc_extract || true
-            rm -f /tmp/tc.tar.zst
-            FOUND_CLANG=$(find /tmp/tc_extract -type f -name "clang" -executable 2>/dev/null | head -n 1 || true)
-          fi
-
-          if [ -n "$FOUND_CLANG" ]; then
-            TC_ROOT=$(dirname "$(dirname "$FOUND_CLANG")")
-            echo "Found toolchain root: $TC_ROOT"
-            cp -rn "$TC_ROOT"/* "$THEOS/toolchain/linux/iphone/" 2>/dev/null || true
-            rm -rf /tmp/tc_extract
-          else
-            rm -rf /tmp/tc_extract "$THEOS/toolchain/linux/iphone"
-            mkdir -p "$THEOS/toolchain/linux/iphone"
-            curl -fL "https://github.com/sbingner/llvm-project/releases/latest/download/linux-ios-arm64e-clang-toolchain.tar.lzma" -o toolchain.tar.lzma
-            tar --lzma -xf toolchain.tar.lzma -C "$THEOS/toolchain/linux/iphone" --strip-components=1 || tar --lzma -xf toolchain.tar.lzma -C "$THEOS/toolchain/linux/iphone"
-            rm -f toolchain.tar.lzma
-          fi
-
-          ls -la "$THEOS/toolchain/linux/iphone/bin"
-          "$THEOS/toolchain/linux/iphone/bin/clang" --version | head -n 5
-
-      - name: Build .deb package with Theos
-        run: |
-          set -e
-          rm -rf .theos /tmp/module-cache
-          THEOS="$THEOS" make clean || true
-
-          THEOS="$THEOS" THEOS_MODULES=0 make -j1 package FINALPACKAGE=1 2>&1 | tee /tmp/build.log
-
-          mkdir -p packages
-          find .theos/obj -name "*.deb" -exec cp -f {} packages/ \;
-          ls -lh packages/
-
-          DEB_FILE=$(find packages -name "*.deb" | head -n 1 || true)
-          if [ -n "$DEB_FILE" ] && [ -s "$DEB_FILE" ]; then
-            echo "=== Contents of $DEB_FILE ==="
-            dpkg-deb -c "$DEB_FILE"
-          else
-            echo "No .deb generated"
+          if [ -z "$SRCS" ]; then
+            echo "No C/C++/ObjC source files found in repository"
             exit 1
           fi
+
+          OBJS=""
+          IDX=0
+          for src in $SRCS; do
+            obj="/tmp/build_out/obj_${IDX}.o"
+            echo "Compiling $src -> $obj"
+            "$CLANG_CXX" \
+              -target arm64-apple-ios12.0 \
+              -isysroot "$SDK_PATH" \
+              -fobjc-arc \
+              -fno-modules \
+              -D_LIBCPP_DISABLE_AVAILABILITY \
+              -isystem /tmp/vendor_inc \
+              -F/tmp/vendor_lib \
+              -F"$SDK_PATH/System/Library/Frameworks" \
+              -F"$SDK_PATH/System/Library/PrivateFrameworks" \
+              -c "$src" -o "$obj" 2>&1 | tee -a /tmp/build.log
+            OBJS="$OBJS $obj"
+            IDX=$((IDX + 1))
+          done
+
+          DYLIB="/tmp/build_out/pkg/Library/MobileSubstrate/DynamicLibraries/AppDowngrader12.dylib"
+          echo "Linking $DYLIB"
+          "$CLANG_CXX" \
+            -target arm64-apple-ios12.0 \
+            -isysroot "$SDK_PATH" \
+            -dynamiclib \
+            -fobjc-arc \
+            -F/tmp/vendor_lib \
+            -L/tmp/vendor_lib \
+            -framework Foundation \
+            -framework UIKit \
+            $OBJS \
+            -o "$DYLIB" 2>&1 | tee -a /tmp/build.log
+
+          if [ -x "$TC_ROOT/bin/ldid" ]; then
+            "$TC_ROOT/bin/ldid" -S "$DYLIB" || true
+          fi
+
+          cat << 'EOF' > /tmp/build_out/pkg/Library/MobileSubstrate/DynamicLibraries/AppDowngrader12.plist
+{
+	Filter = {
+		Bundles = (
+			"com.apple.AppStore",
+			"com.apple.AppStoreFoundation",
+			"com.apple.storekitd"
+		);
+	};
+}
+EOF
+
+          PKG_VER="${GITHUB_RUN_NUMBER:-1}.0"
+          cat << EOF > /tmp/build_out/pkg/DEBIAN/control
+Package: com.vyacheslav20k.appdowngrader12
+Name: AppDowngrader12
+Version: ${PKG_VER}
+Architecture: iphoneos-arm
+Maintainer: Vyacheslav20K
+Author: Vyacheslav20K
+Section: Tweaks
+Depends: mobilesubstrate, firmware (>= 12.0)
+Description: App downgrade tweak for iOS 12
+EOF
+
+          DEB_NAME="com.vyacheslav20k.appdowngrader12_${PKG_VER}_iphoneos-arm.deb"
+          fakeroot dpkg-deb --build -Zgzip /tmp/build_out/pkg "packages/${DEB_NAME}"
+          ls -lh packages/
+          dpkg-deb -c "packages/${DEB_NAME}"
 
       - name: Show compiler errors if build failed
         if: failure()
         run: |
           if [ -f /tmp/build.log ]; then
-            echo "=== First 60 error lines ==="
+            echo "=== Errors ==="
             grep -n -C 2 "error:" /tmp/build.log | head -n 80 || true
-          else
-            echo "No /tmp/build.log found"
           fi
 
       - name: Prepare APT repository structure
