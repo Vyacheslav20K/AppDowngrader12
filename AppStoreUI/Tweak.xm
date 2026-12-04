@@ -136,10 +136,13 @@ static void attachLongPressToButton(UIControl *button) {
                 NSDictionary *item = versions[i];
                 NSString *verStr = item[@"bundle_version"] ?: @"Неизвестно";
                 NSString *extId = [NSString stringWithFormat:@"%@", item[@"external_identifier"]];
+                long long parsedId = [extId longLongValue];
 
                 NSString *title = [NSString stringWithFormat:@"v%@ (%@)", verStr, extId];
                 UIAlertAction *verAction = [UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
-                    [self ad12_triggerDownloadWithBuildID:[extId longLongValue]];
+                    if (parsedId > 0) {
+                        [self ad12_triggerDownloadWithBuildID:parsedId];
+                    }
                 }];
                 [listAlert addAction:verAction];
             }
@@ -158,11 +161,19 @@ static void attachLongPressToButton(UIControl *button) {
 }
 
 - (void)ad12_triggerDownloadWithBuildID:(long long)buildID {
-    NSDictionary *data = @{
+    NSDictionary *payload = @{
         @"TargetBuildID": @(buildID),
         @"Timestamp": @([[NSDate date] timeIntervalSince1970])
     };
-    [data writeToFile:SHARED_PATH atomically:YES];
+    NSData *plistData = [NSPropertyListSerialization dataWithPropertyList:payload
+                                                                  format:NSPropertyListXMLFormat_v1_0
+                                                                 options:0
+                                                                   error:nil];
+    if (plistData) {
+        [[NSFileManager defaultManager] createFileAtPath:SHARED_PATH
+                                                contents:plistData
+                                              attributes:@{NSFilePosixPermissions: @0666}];
+    }
     [self sendActionsForControlEvents:UIControlEventTouchUpInside];
 }
 
