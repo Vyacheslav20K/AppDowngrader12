@@ -53,11 +53,10 @@ jobs:
             fi
           done
 
-          if [ -x "$THEOS/bin/update-theos" ]; then
-            THEOS="$THEOS" "$THEOS/bin/update-theos" || true
+          if [ -f "$THEOS/makefiles/master/rules.mk" ]; then
+            sed -i '/vendor\/include and\/or vendor\/lib directories are missing/d' "$THEOS/makefiles/master/rules.mk" || true
           fi
 
-          mkdir -p "$THEOS/vendor/include" "$THEOS/vendor/lib"
           touch "$THEOS/vendor/include/.keep" "$THEOS/vendor/lib/.keep"
 
           curl -fL "https://github.com/theos/sdks/archive/refs/heads/master.zip" -o sdks.zip
