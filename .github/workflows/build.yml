@@ -113,19 +113,35 @@ jobs:
           CLANG_CXX="$TC_ROOT/bin/clang++"
           [ -x "$CLANG_CXX" ] || CLANG_CXX="clang++"
 
-          SRCS=$(find . -maxdepth 3 \( -name "*.mm" -o -name "*.m" -o -name "*.cpp" -o -name "*.c" \) ! -path "./.theos/*" ! -path "./repo/*" ! -path "./packages/*")
+          SRCS=$(find . \( -name "*.mm" -o -name "*.m" -o -name "*.cpp" -o -name "*.c" -o -name "*.xm" -o -name "*.x" \) \
+            ! -path "./.git/*" ! -path "./.github/*" ! -path "./.theos/*" ! -path "./repo/*" ! -path "./packages/*")
           echo "Source files: $SRCS"
 
           if [ -z "$SRCS" ]; then
-            echo "No C/C++/ObjC source files found in repository"
+            echo "No C/C++/ObjC/Logos source files found in repository. Repository files:"
+            find . -maxdepth 4 ! -path "./.git/*"
             exit 1
           fi
+
+          LOGOS_PL=$(find /tmp/vendor_inc -name "logos.pl" 2>/dev/null | head -n 1 || true)
 
           OBJS=""
           IDX=0
           for src in $SRCS; do
+            compile_target="$src"
+            case "$src" in
+              *.xm|*.x)
+                if [ -z "$LOGOS_PL" ]; then
+                  echo "Found Logos file $src, but logos.pl was not found in vendor headers."
+                  exit 1
+                fi
+                compile_target="/tmp/build_out/logos_${IDX}.mm"
+                perl "$LOGOS_PL" "$src" > "$compile_target"
+                ;;
+            esac
+
             obj="/tmp/build_out/obj_${IDX}.o"
-            echo "Compiling $src -> $obj"
+            echo "Compiling $src ($compile_target) -> $obj"
             "$CLANG_CXX" \
               -target arm64-apple-ios12.0 \
               -isysroot "$SDK_PATH" \
@@ -136,7 +152,7 @@ jobs:
               -F/tmp/vendor_lib \
               -F"$SDK_PATH/System/Library/Frameworks" \
               -F"$SDK_PATH/System/Library/PrivateFrameworks" \
-              -c "$src" -o "$obj" 2>&1 | tee -a /tmp/build.log
+              -c "$compile_target" -o "$obj" 2>&1 | tee -a /tmp/build.log
             OBJS="$OBJS $obj"
             IDX=$((IDX + 1))
           done
