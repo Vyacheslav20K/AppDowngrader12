@@ -8,6 +8,7 @@ on:
 env:
   THEOS: /home/runner/theos
   THEOS_MAKE_PATH: /home/runner/theos/makefiles
+  THEOS_MODULES: "0"
   LD_LIBRARY_PATH: /usr/local/lib/tinfo5:/usr/local/lib/xml2:/lib/x86_64-linux-gnu:/usr/lib/x86_64-linux-gnu
 
 permissions:
@@ -117,11 +118,13 @@ jobs:
       - name: Build .deb package with Theos
         run: |
           set -e
-          THEOS="$THEOS" make clean || true
+          rm -rf .theos /tmp/module-cache
+          THEOS="$THEOS" THEOS_MODULES=0 make clean || true
           THEOS="$THEOS" \
-          THEOS_CFLAGS="-fno-modules" \
-          THEOS_CPPFLAGS="-fno-modules" \
-          THEOS_OBJCFLAGS="-fno-modules" \
+          THEOS_MODULES=0 \
+          ADDITIONAL_CFLAGS="-fno-modules -fno-objc-modules -fmodules-cache-path=/tmp/module-cache" \
+          ADDITIONAL_CPPFLAGS="-fno-modules -fno-objc-modules -fmodules-cache-path=/tmp/module-cache" \
+          ADDITIONAL_OBJCFLAGS="-fno-modules -fno-objc-modules -fmodules-cache-path=/tmp/module-cache" \
           make package FINALPACKAGE=1
 
           mkdir -p packages
