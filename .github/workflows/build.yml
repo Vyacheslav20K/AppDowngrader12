@@ -114,6 +114,28 @@ jobs:
 
           rm -f "$THEOS/toolchain/linux/iphone/include/c++/v1/module.modulemap" 2>/dev/null || true
 
+          MATH_H="$THEOS/toolchain/linux/iphone/include/c++/v1/math.h"
+          if [ -f "$MATH_H" ] && ! grep -q "APP_DOWNGRADER12_GLOBAL_MATH_FIX" "$MATH_H"; then
+            python3 - <<'PY'
+from pathlib import Path
+p = Path("/home/runner/theos/toolchain/linux/iphone/include/c++/v1/math.h")
+text = p.read_text(encoding="utf-8", errors="ignore")
+shim = """
+/* APP_DOWNGRADER12_GLOBAL_MATH_FIX */
+#ifdef __cplusplus
+extern "C" {
+#endif
+long labs(long) __attribute__((nothrow));
+long long llabs(long long) __attribute__((nothrow));
+float fabsf(float) __attribute__((nothrow));
+#ifdef __cplusplus
+}
+#endif
+"""
+p.write_text(shim + "\n" + text, encoding="utf-8")
+PY
+          fi
+
           ls -la "$THEOS/toolchain/linux/iphone/bin"
           "$THEOS/toolchain/linux/iphone/bin/clang" --version | head -n 5
 
@@ -131,7 +153,7 @@ jobs:
           make -j1 package FINALPACKAGE=1 2>&1 | tee /tmp/build.log
 
           mkdir -p packages
-          cp -f .theos/obj/*.deb packages/
+          find .theos/obj -name "*.deb" -exec cp -f {} packages/ \;
           ls -lh packages/
 
           DEB_FILE=$(find packages -name "*.deb" | head -n 1)
