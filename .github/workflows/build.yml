@@ -53,6 +53,13 @@ jobs:
             fi
           done
 
+          if [ -x "$THEOS/bin/update-theos" ]; then
+            THEOS="$THEOS" "$THEOS/bin/update-theos" || true
+          fi
+
+          mkdir -p "$THEOS/vendor/include" "$THEOS/vendor/lib"
+          touch "$THEOS/vendor/include/.keep" "$THEOS/vendor/lib/.keep"
+
           curl -fL "https://github.com/theos/sdks/archive/refs/heads/master.zip" -o sdks.zip
           unzip -qo sdks.zip
           cp -r sdks-master/*.sdk "$THEOS/sdks/" 2>/dev/null || true
