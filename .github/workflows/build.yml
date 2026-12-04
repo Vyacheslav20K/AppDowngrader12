@@ -69,7 +69,7 @@ jobs:
       - name: Build .deb package with Theos
         run: |
           THEOS="$THEOS" make clean || true
-          THEOS="$THEOS" make package FINALPACKAGE=1 _THEOS_PACKAGE_FORMAT=gzip
+          THEOS="$THEOS" make package FINALPACKAGE=1
           mkdir -p packages
           cp -f .theos/obj/*.deb packages/
           ls -lh packages/
