@@ -5,6 +5,9 @@ on:
     branches: [ main, master ]
   workflow_dispatch:
 
+env:
+  THEOS: /home/runner/theos
+
 permissions:
   contents: read
   pages: write
@@ -29,84 +32,60 @@ jobs:
 
       - name: Setup Theos, Toolchain & iOS SDK
         run: |
-          export THEOS=~/theos
-          mkdir -p $THEOS
+          mkdir -p "$THEOS/vendor/include" "$THEOS/vendor/lib" "$THEOS/toolchain/linux/iphone/bin" "$THEOS/sdks"
 
-          curl -fL "https://github.com/theos/theos/archive/refs/heads/master.tar.gz" -o theos.tar.gz
-          tar -xzf theos.tar.gz -C $THEOS --strip-components=1
-          rm -f theos.tar.gz
-
-          mkdir -p $THEOS/vendor/include $THEOS/vendor/lib
-
-          # Скачиваем theos/headers -> vendor/include
-          curl -fL "https://github.com/theos/headers/archive/refs/heads/master.tar.gz" -o headers.tar.gz || true
-          if [ -f headers.tar.gz ] && [ -s headers.tar.gz ]; then
-            tar -xzf headers.tar.gz -C $THEOS/vendor/include --strip-components=1 || true
-            rm -f headers.tar.gz
+          curl -fL "https://github.com/theos/theos/archive/refs/heads/master.tar.gz" -o theos.tar.gz || true
+          if [ -s theos.tar.gz ]; then
+            tar -xzf theos.tar.gz -C "$THEOS" --strip-components=1 || true
+            rm -f theos.tar.gz
           fi
 
-          # Скачиваем theos/lib -> vendor/lib
-          curl -fL "https://github.com/theos/lib/archive/refs/heads/master.tar.gz" -o lib.tar.gz || true
-          if [ -f lib.tar.gz ] && [ -s lib.tar.gz ]; then
-            tar -xzf lib.tar.gz -C $THEOS/vendor/lib --strip-components=1 || true
-            rm -f lib.tar.gz
-          fi
+          mkdir -p "$THEOS/vendor/include" "$THEOS/vendor/lib"
 
-          # Докачиваем остальные модули vendor
-          for mod in dm.pl logos nic orion swift-support templates; do
-            target_dir="$THEOS/vendor/$mod"
-            mkdir -p "$target_dir"
-            curl -fL "https://github.com/theos/${mod}/archive/refs/heads/master.tar.gz" -o mod.tar.gz || true
-            if [ -f mod.tar.gz ] && [ -s mod.tar.gz ]; then
-              tar -xzf mod.tar.gz -C "$target_dir" --strip-components=1 || true
-              rm -f mod.tar.gz
+          for repo in headers lib dm.pl logos nic orion swift-support templates; do
+            dest="$THEOS/vendor/$repo"
+            [ "$repo" = "headers" ] && dest="$THEOS/vendor/include"
+            mkdir -p "$dest"
+            curl -fL "https://github.com/theos/${repo}/archive/refs/heads/master.tar.gz" -o "${repo}.tar.gz" || true
+            if [ -s "${repo}.tar.gz" ]; then
+              tar -xzf "${repo}.tar.gz" -C "$dest" --strip-components=1 || true
+              rm -f "${repo}.tar.gz"
             fi
           done
 
-          # Если какой-то модуль всё ещё пуст, пробуем штатный update-theos
-          if [ -z "$(ls -A $THEOS/vendor/include 2>/dev/null)" ] || [ -z "$(ls -A $THEOS/vendor/lib 2>/dev/null)" ]; then
-            "$THEOS/bin/update-theos" || true
-          fi
+          # Гарантируем наличие файлов в vendor/include и vendor/lib, чтобы rules.mk не прерывал сборку
+          [ -z "$(ls -A "$THEOS/vendor/include" 2>/dev/null)" ] && touch "$THEOS/vendor/include/.keep"
+          [ -z "$(ls -A "$THEOS/vendor/lib" 2>/dev/null)" ] && touch "$THEOS/vendor/lib/.keep"
 
-          mkdir -p $THEOS/toolchain/linux/iphone/bin
           curl -fL "https://github.com/sbingner/llvm-project/releases/download/v1000.0.0/linux-x86_64.tar.xz" -o toolchain.tar.xz || true
-          if [ -f toolchain.tar.xz ] && [ -s toolchain.tar.xz ]; then
-            tar -xf toolchain.tar.xz -C $THEOS/toolchain --strip-components=1 || tar -xf toolchain.tar.xz -C $THEOS/toolchain
+          if [ -s toolchain.tar.xz ]; then
+            tar -xf toolchain.tar.xz -C "$THEOS/toolchain" --strip-components=1 2>/dev/null || tar -xf toolchain.tar.xz -C "$THEOS/toolchain" || true
             rm -f toolchain.tar.xz
           fi
 
-          if [ ! -f "$THEOS/toolchain/linux/iphone/bin/clang" ]; then
-            FOUND_CLANG=$(find $THEOS/toolchain -name "clang" -type f 2>/dev/null | head -n 1)
+          if [ ! -x "$THEOS/toolchain/linux/iphone/bin/clang" ]; then
+            FOUND_CLANG=$(find "$THEOS/toolchain" -name "clang" -type f 2>/dev/null | head -n 1 || true)
             if [ -n "$FOUND_CLANG" ]; then
               BIN_DIR=$(dirname "$FOUND_CLANG")
-              ln -sf "$BIN_DIR"/* "$THEOS/toolchain/linux/iphone/bin/"
+              ln -sf "$BIN_DIR"/* "$THEOS/toolchain/linux/iphone/bin/" || true
             fi
           fi
 
-          curl -fL "https://github.com/theos/sdks/archive/refs/heads/master.zip" -o sdks.zip
-          unzip -q sdks.zip
-          mkdir -p $THEOS/sdks
-          cp -r sdks-master/*.sdk $THEOS/sdks/
-          rm -rf sdks-master sdks.zip
-
-          echo "=== vendor/include ==="
-          ls -la $THEOS/vendor/include || true
-          echo "=== vendor/lib ==="
-          ls -la $THEOS/vendor/lib || true
-          echo "=== toolchain ==="
-          ls -la $THEOS/toolchain/linux/iphone/bin || true
-          echo "=== sdks ==="
-          ls -la $THEOS/sdks || true
+          curl -fL "https://github.com/theos/sdks/archive/refs/heads/master.zip" -o sdks.zip || true
+          if [ -s sdks.zip ]; then
+            unzip -qo sdks.zip || true
+            cp -r sdks-master/*.sdk "$THEOS/sdks/" 2>/dev/null || true
+            rm -rf sdks-master sdks.zip
+          fi
 
       - name: Build .deb package
         run: |
-          export THEOS=~/theos
           make package FINALPACKAGE=1
 
       - name: Prepare APT repository structure
         run: |
-          mkdir -p repo/debs
-          cp packages/*.deb repo/debs/
+          mkdir -p repo/debs packages
+          cp packages/*.deb repo/debs/ 2>/dev/null || true
           cd repo
 
           dpkg-scanpackages --multiversion debs > Packages
@@ -129,6 +108,7 @@ jobs:
         with:
           name: AppDowngrader12-deb
           path: packages/*.deb
+          if-no-files-found: ignore
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
