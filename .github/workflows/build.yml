@@ -122,10 +122,12 @@ jobs:
           set -e
           rm -rf .theos /tmp/module-cache
           THEOS="$THEOS" make clean || true
+
+          COMMON_FLAGS="-fno-modules -D_LIBCPP_DISABLE_AVAILABILITY -include stdlib.h -include math.h"
           THEOS="$THEOS" \
-          ADDITIONAL_CFLAGS="-fno-modules" \
-          ADDITIONAL_CCFLAGS="-fno-modules" \
-          ADDITIONAL_OBJCFLAGS="-fno-modules" \
+          ADDITIONAL_CFLAGS="$COMMON_FLAGS" \
+          ADDITIONAL_CCFLAGS="$COMMON_FLAGS" \
+          ADDITIONAL_OBJCFLAGS="$COMMON_FLAGS" \
           make -j1 package FINALPACKAGE=1
 
           mkdir -p packages
