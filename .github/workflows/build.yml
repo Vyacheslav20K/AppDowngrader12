@@ -27,82 +27,61 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Install build & APT repo tools
+      - name: Install tools & compat libs
         run: |
           set -e
-          sudo apt-get update
-          sudo apt-get install -y \
-            fakeroot dpkg-dev apt-utils bzip2 gzip xz-utils lzma zstd \
-            curl unzip tar git python3 make perl clang lld llvm \
-            libxml2 libxml2-dev libtinfo6 || true
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq \
+            fakeroot dpkg-dev apt-utils bzip2 gzip xz-utils lzma \
+            curl unzip tar perl libxml2 libtinfo6 || true
 
           sudo mkdir -p /usr/local/lib/tinfo5 /usr/local/lib/xml2
 
-          TINFO_URL="http://security.ubuntu.com/ubuntu/pool/universe/n/ncurses/libtinfo5_6.3-2ubuntu0.1_amd64.deb"
-          curl -fL "$TINFO_URL" -o /tmp/libtinfo5.deb || \
-            curl -fL "http://archive.ubuntu.com/ubuntu/pool/universe/n/ncurses/libtinfo5_6.3-2_amd64.deb" -o /tmp/libtinfo5.deb || true
-
-          if [ -s /tmp/libtinfo5.deb ]; then
-            dpkg-deb -x /tmp/libtinfo5.deb /tmp/tinfo5_extract
-            find /tmp/tinfo5_extract -name "libtinfo.so.5*" -exec sudo cp -P {} /usr/local/lib/tinfo5/ \;
-            find /tmp/tinfo5_extract -name "libtinfo.so.5*" -exec sudo cp -P {} /lib/x86_64-linux-gnu/ \;
+          curl -fsSL "http://security.ubuntu.com/ubuntu/pool/universe/n/ncurses/libtinfo5_6.3-2ubuntu0.1_amd64.deb" -o /tmp/tinfo5.deb || \
+            curl -fsSL "http://archive.ubuntu.com/ubuntu/pool/universe/n/ncurses/libtinfo5_6.3-2_amd64.deb" -o /tmp/tinfo5.deb || true
+          if [ -s /tmp/tinfo5.deb ]; then
+            dpkg-deb -x /tmp/tinfo5.deb /tmp/tinfo5_ext
+            cp -P /tmp/tinfo5_ext/**/libtinfo.so.5* /usr/local/lib/tinfo5/ /lib/x86_64-linux-gnu/ 2>/dev/null || true
           fi
 
           if ! find /lib /usr/lib /usr/local/lib -name "libxml2.so.2*" 2>/dev/null | grep -q .; then
-            XML2_URL="http://security.ubuntu.com/ubuntu/pool/main/libx/libxml2/libxml2_2.9.13+dfsg-1ubuntu0.4_amd64.deb"
-            curl -fL "$XML2_URL" -o /tmp/libxml2.deb || \
-              curl -fL "http://archive.ubuntu.com/ubuntu/pool/main/libx/libxml2/libxml2_2.9.13+dfsg-1build2_amd64.deb" -o /tmp/libxml2.deb || true
-
-            if [ -s /tmp/libxml2.deb ]; then
-              dpkg-deb -x /tmp/libxml2.deb /tmp/xml2_extract
-              find /tmp/xml2_extract -name "libxml2.so.2*" -exec sudo cp -P {} /usr/local/lib/xml2/ \;
-              find /tmp/xml2_extract -name "libxml2.so.2*" -exec sudo cp -P {} /lib/x86_64-linux-gnu/ \;
+            curl -fsSL "http://security.ubuntu.com/ubuntu/pool/main/libx/libxml2/libxml2_2.9.13+dfsg-1ubuntu0.4_amd64.deb" -o /tmp/xml2.deb || \
+              curl -fsSL "http://archive.ubuntu.com/ubuntu/pool/main/libx/libxml2/libxml2_2.9.13+dfsg-1build2_amd64.deb" -o /tmp/xml2.deb || true
+            if [ -s /tmp/xml2.deb ]; then
+              dpkg-deb -x /tmp/xml2.deb /tmp/xml2_ext
+              cp -P /tmp/xml2_ext/**/libxml2.so.2* /usr/local/lib/xml2/ /lib/x86_64-linux-gnu/ 2>/dev/null || true
             fi
           fi
 
           if [ ! -e /lib/x86_64-linux-gnu/libxml2.so.2 ]; then
             ANY_XML=$(find /lib /usr/lib /usr/local/lib -name "libxml2.so*" 2>/dev/null | head -n 1 || true)
-            if [ -n "$ANY_XML" ]; then
-              sudo ln -sf "$ANY_XML" /lib/x86_64-linux-gnu/libxml2.so.2
-            fi
+            [ -n "$ANY_XML" ] && sudo ln -sf "$ANY_XML" /lib/x86_64-linux-gnu/libxml2.so.2
           fi
 
           sudo ldconfig || true
 
-      - name: Setup SDK, headers, logos and toolchain (without Theos)
+      - name: Setup SDK, headers, logos & toolchain
         run: |
           set -e
-          mkdir -p "$SDK_ROOT" "$TC_ROOT/bin" /tmp/vendor_inc /tmp/vendor_lib /tmp/logos
+          mkdir -p "$SDK_ROOT" "$TC_ROOT" /tmp/vendor_inc /tmp/vendor_lib /tmp/logos
 
-          curl -fL "https://github.com/theos/headers/archive/refs/heads/master.tar.gz" -o /tmp/headers.tar.gz
-          tar -xzf /tmp/headers.tar.gz -C /tmp/vendor_inc --strip-components=1
-          rm -f /tmp/headers.tar.gz
+          curl -fsSL "https://github.com/theos/headers/archive/refs/heads/master.tar.gz" | tar -xz -C /tmp/vendor_inc --strip-components=1
+          curl -fsSL "https://github.com/theos/lib/archive/refs/heads/master.tar.gz" | tar -xz -C /tmp/vendor_lib --strip-components=1
+          curl -fsSL "https://github.com/theos/logos/archive/refs/heads/master.tar.gz" | tar -xz -C /tmp/logos --strip-components=1
 
-          curl -fL "https://github.com/theos/lib/archive/refs/heads/master.tar.gz" -o /tmp/lib.tar.gz
-          tar -xzf /tmp/lib.tar.gz -C /tmp/vendor_lib --strip-components=1
-          rm -f /tmp/lib.tar.gz
-
-          curl -fL "https://github.com/theos/logos/archive/refs/heads/master.tar.gz" -o /tmp/logos.tar.gz
-          tar -xzf /tmp/logos.tar.gz -C /tmp/logos --strip-components=1
-          rm -f /tmp/logos.tar.gz
-
-          curl -fL "https://github.com/theos/sdks/archive/refs/heads/master.zip" -o /tmp/sdks.zip
+          curl -fsSL "https://github.com/theos/sdks/archive/refs/heads/master.zip" -o /tmp/sdks.zip
           unzip -qo /tmp/sdks.zip -d /tmp
           cp -r /tmp/sdks-master/*.sdk "$SDK_ROOT/" 2>/dev/null || true
           rm -rf /tmp/sdks-master /tmp/sdks.zip
-          ls -la "$SDK_ROOT"
 
-          curl -fL "https://github.com/sbingner/llvm-project/releases/latest/download/linux-ios-arm64e-clang-toolchain.tar.lzma" -o /tmp/toolchain.tar.lzma
-          tar --lzma -xf /tmp/toolchain.tar.lzma -C "$TC_ROOT" --strip-components=1 || tar --lzma -xf /tmp/toolchain.tar.lzma -C "$TC_ROOT"
-          rm -f /tmp/toolchain.tar.lzma
-          rm -f "$TC_ROOT/include/c++/v1/module.modulemap" 2>/dev/null || true
+          curl -fsSL "https://github.com/sbingner/llvm-project/releases/latest/download/linux-ios-arm64e-clang-toolchain.tar.lzma" -o /tmp/tc.tar.lzma
+          tar --lzma -xf /tmp/tc.tar.lzma -C "$TC_ROOT" --strip-components=1 2>/dev/null || tar --lzma -xf /tmp/tc.tar.lzma -C "$TC_ROOT"
+          rm -f /tmp/tc.tar.lzma "$TC_ROOT/include/c++/v1/module.modulemap"
 
-          ls -la "$TC_ROOT/bin"
-
-      - name: Compile tweak directly with clang++ and build .deb
+      - name: Build tweak & .deb
         run: |
           set -e
-          rm -rf /tmp/build_out packages
+          rm -rf /tmp/build_out /tmp/build.log packages
           mkdir -p /tmp/build_out/pkg/DEBIAN /tmp/build_out/pkg/Library/MobileSubstrate/DynamicLibraries packages
 
           SDK_PATH=""
@@ -112,41 +91,31 @@ jobs:
               break
             fi
           done
-          echo "Using SDK_PATH=$SDK_PATH"
+          [ -z "$SDK_PATH" ] && SDK_PATH=$(find "$SDK_ROOT" -maxdepth 1 -name "*.sdk" | head -n 1)
+          echo "SDK_PATH=$SDK_PATH"
 
           CLANG_CXX="$TC_ROOT/bin/clang++"
           [ -x "$CLANG_CXX" ] || CLANG_CXX="clang++"
 
+          LOGOS_PL=$(find /tmp/logos -name "logos.pl" 2>/dev/null | head -n 1 || true)
           SRCS=$(find . \( -name "*.mm" -o -name "*.m" -o -name "*.cpp" -o -name "*.c" -o -name "*.xm" -o -name "*.x" \) \
             ! -path "./.git/*" ! -path "./.github/*" ! -path "./.theos/*" ! -path "./repo/*" ! -path "./packages/*")
-          echo "Source files: $SRCS"
 
-          if [ -z "$SRCS" ]; then
-            echo "No C/C++/ObjC/Logos source files found in repository. Repository files:"
-            find . -maxdepth 4 ! -path "./.git/*"
-            exit 1
-          fi
-
-          LOGOS_PL=$(find /tmp/logos -name "logos.pl" 2>/dev/null | head -n 1 || true)
-          echo "LOGOS_PL=$LOGOS_PL"
+          [ -z "$SRCS" ] && { echo "No source files found"; exit 1; }
 
           OBJS=""
           IDX=0
           for src in $SRCS; do
-            compile_target="$src"
+            in_file="$src"
             case "$src" in
               *.xm|*.x)
-                if [ -z "$LOGOS_PL" ]; then
-                  echo "Found Logos file $src, but logos.pl was not found in /tmp/logos."
-                  exit 1
-                fi
-                compile_target="/tmp/build_out/logos_${IDX}.mm"
-                perl "$LOGOS_PL" "$src" > "$compile_target"
+                [ -z "$LOGOS_PL" ] && { echo "logos.pl not found"; exit 1; }
+                in_file="/tmp/build_out/logos_${IDX}.mm"
+                perl "$LOGOS_PL" "$src" > "$in_file"
                 ;;
             esac
 
             obj="/tmp/build_out/obj_${IDX}.o"
-            echo "Compiling $src ($compile_target) -> $obj"
             "$CLANG_CXX" \
               -target arm64-apple-ios12.0 \
               -isysroot "$SDK_PATH" \
@@ -157,13 +126,19 @@ jobs:
               -F/tmp/vendor_lib \
               -F"$SDK_PATH/System/Library/Frameworks" \
               -F"$SDK_PATH/System/Library/PrivateFrameworks" \
-              -c "$compile_target" -o "$obj" 2>&1 | tee -a /tmp/build.log
+              -c "$in_file" -o "$obj" 2>&1 | tee -a /tmp/build.log
             OBJS="$OBJS $obj"
             IDX=$((IDX + 1))
           done
 
+          SUBSTRATE_LIB=$(find /tmp/vendor_lib -name "libsubstrate.dylib" -o -name "CydiaSubstrate" 2>/dev/null | head -n 1 || true)
+          SUBSTRATE_FLAG=""
+          if [ -n "$SUBSTRATE_LIB" ]; then
+            SUBSTRATE_DIR=$(dirname "$SUBSTRATE_LIB")
+            SUBSTRATE_FLAG="-L$SUBSTRATE_DIR -lsubstrate"
+          fi
+
           DYLIB="/tmp/build_out/pkg/Library/MobileSubstrate/DynamicLibraries/AppDowngrader12.dylib"
-          echo "Linking $DYLIB"
           "$CLANG_CXX" \
             -target arm64-apple-ios12.0 \
             -isysroot "$SDK_PATH" \
@@ -171,13 +146,14 @@ jobs:
             -fobjc-arc \
             -F/tmp/vendor_lib \
             -L/tmp/vendor_lib \
+            $SUBSTRATE_FLAG \
             -framework Foundation \
             -framework UIKit \
             $OBJS \
             -o "$DYLIB" 2>&1 | tee -a /tmp/build.log
 
           if [ -x "$TC_ROOT/bin/ldid" ]; then
-            "$TC_ROOT/bin/ldid" -S "$DYLIB" || true
+            "$TC_ROOT/bin/ldid" -S "$DYLIB" >/dev/null 2>&1 || true
           fi
 
           cat << 'EOF' > /tmp/build_out/pkg/Library/MobileSubstrate/DynamicLibraries/AppDowngrader12.plist
@@ -207,18 +183,14 @@ jobs:
 
           DEB_NAME="com.vyacheslav20k.appdowngrader12_${PKG_VER}_iphoneos-arm.deb"
           fakeroot dpkg-deb --build -Zgzip /tmp/build_out/pkg "packages/${DEB_NAME}"
-          ls -lh packages/
-          dpkg-deb -c "packages/${DEB_NAME}"
+          ls -lh "packages/${DEB_NAME}"
 
-      - name: Show compiler errors if build failed
+      - name: Show log tail on failure
         if: failure()
         run: |
-          if [ -f /tmp/build.log ]; then
-            echo "=== Errors ==="
-            grep -n -C 2 "error:" /tmp/build.log | head -n 80 || true
-          fi
+          [ -f /tmp/build.log ] && tail -n 60 /tmp/build.log || true
 
-      - name: Prepare APT repository structure
+      - name: Prepare APT repository
         run: |
           set -e
           mkdir -p repo/debs
@@ -240,9 +212,7 @@ jobs:
             -o "APT::FTPArchive::Release::Description=Vyacheslav20K Repo for iOS 12" \
             release . > Release
 
-          ls -lh Packages Packages.gz Packages.bz2 Release debs/
-
-      - name: Upload .deb artifact (backup)
+      - name: Upload .deb artifact
         uses: actions/upload-artifact@v4
         with:
           name: AppDowngrader12-deb
