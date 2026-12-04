@@ -121,9 +121,12 @@ jobs:
               '#ifdef __cplusplus' \
               'extern "C" {' \
               '#endif' \
+              'typedef struct { long quot; long rem; } ldiv_t;' \
               'long labs(long) __attribute__((nothrow));' \
               'long long llabs(long long) __attribute__((nothrow));' \
+              'double fabs(double) __attribute__((nothrow));' \
               'float fabsf(float) __attribute__((nothrow));' \
+              'long double fabsl(long double) __attribute__((nothrow));' \
               '#ifdef __cplusplus' \
               '}' \
               '#endif' > /tmp/math_shim.h
@@ -140,7 +143,13 @@ jobs:
           rm -rf .theos /tmp/module-cache
           THEOS="$THEOS" make clean || true
 
-          COMMON_FLAGS="-fno-modules -D_LIBCPP_DISABLE_AVAILABILITY"
+          CLANG_RES_INC=$(find "$THEOS/toolchain/linux/iphone" -name "stdint.h" -path "*/clang/*" 2>/dev/null | head -n 1 | xargs dirname 2>/dev/null || true)
+          SDK_SYS_INC="$THEOS/sdks/iPhoneOS16.5.sdk/usr/include"
+          EXTRA_INC=""
+          [ -n "$CLANG_RES_INC" ] && EXTRA_INC="$EXTRA_INC -isystem $CLANG_RES_INC"
+          [ -d "$SDK_SYS_INC" ] && EXTRA_INC="$EXTRA_INC -isystem $SDK_SYS_INC"
+
+          COMMON_FLAGS="-fno-modules -D_LIBCPP_DISABLE_AVAILABILITY -include stdint.h $EXTRA_INC"
           THEOS="$THEOS" \
           ADDITIONAL_CFLAGS="$COMMON_FLAGS" \
           ADDITIONAL_CCFLAGS="$COMMON_FLAGS" \
@@ -151,10 +160,14 @@ jobs:
           find .theos/obj -name "*.deb" -exec cp -f {} packages/ \;
           ls -lh packages/
 
-          DEB_FILE=$(find packages -name "*.deb" | head -n 1)
-          test -n "$DEB_FILE" && test -s "$DEB_FILE"
-          echo "=== Contents of $DEB_FILE ==="
-          dpkg-deb -c "$DEB_FILE"
+          DEB_FILE=$(find packages -name "*.deb" | head -n 1 || true)
+          if [ -n "$DEB_FILE" ] && [ -s "$DEB_FILE" ]; then
+            echo "=== Contents of $DEB_FILE ==="
+            dpkg-deb -c "$DEB_FILE"
+          else
+            echo "No .deb generated"
+            exit 1
+          fi
 
       - name: Show compiler errors if build failed
         if: failure()
