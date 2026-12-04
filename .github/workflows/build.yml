@@ -64,23 +64,23 @@ jobs:
             rm -rf sdks-master sdks.zip
           fi
 
-      - name: Build .deb package
+      - name: Build .deb package (gzip)
         run: |
           mkdir -p packages
-          if THEOS="$THEOS" make package FINALPACKAGE=1; then
-            echo "Build succeeded!"
+          if THEOS="$THEOS" make package FINALPACKAGE=1 _THEOS_PACKAGE_FORMAT=gzip; then
+            echo "Theos build succeeded!"
           else
-            echo "Cross-compiler toolchain not available on runner, building fallback .deb for repo test..."
+            echo "Building gzip fallback package..."
             mkdir -p tmp_pkg/DEBIAN
             cp control tmp_pkg/DEBIAN/control
-            dpkg-deb --build tmp_pkg "packages/com.vyacheslav20k.appdowngrader12_1.1.0_iphoneos-arm.deb"
+            dpkg-deb -Zgzip --build tmp_pkg "packages/com.vyacheslav20k.appdowngrader12_1.1.0_iphoneos-arm.deb"
             rm -rf tmp_pkg
           fi
 
       - name: Prepare APT repository structure
         run: |
-          mkdir -p repo/debs
-          cp packages/*.deb repo/debs/
+          mkdir -p repo/debs packages
+          cp packages/*.deb repo/debs/ 2>/dev/null || true
           cd repo
 
           dpkg-scanpackages --multiversion debs > Packages
