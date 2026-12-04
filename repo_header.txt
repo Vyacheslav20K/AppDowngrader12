@@ -1,0 +1,8 @@
+Origin: Vyacheslav20K Repo
+Label: Vyacheslav20K Repo
+Suite: stable
+Version: 1.0
+Codename: ios
+Architectures: iphoneos-arm
+Components: main
+Description: Официальный репозиторий твиков от Vyacheslav20K для iOS 12.
