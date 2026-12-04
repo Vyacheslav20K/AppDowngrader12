@@ -36,21 +36,37 @@ jobs:
           tar -xzf theos.tar.gz -C $THEOS --strip-components=1
           rm -f theos.tar.gz
 
-          for mod in dm.pl headers lib logos nic orion swift-support templates; do
+          mkdir -p $THEOS/vendor/include $THEOS/vendor/lib
+
+          # Скачиваем theos/headers -> vendor/include
+          curl -fL "https://github.com/theos/headers/archive/refs/heads/master.tar.gz" -o headers.tar.gz || true
+          if [ -f headers.tar.gz ] && [ -s headers.tar.gz ]; then
+            tar -xzf headers.tar.gz -C $THEOS/vendor/include --strip-components=1 || true
+            rm -f headers.tar.gz
+          fi
+
+          # Скачиваем theos/lib -> vendor/lib
+          curl -fL "https://github.com/theos/lib/archive/refs/heads/master.tar.gz" -o lib.tar.gz || true
+          if [ -f lib.tar.gz ] && [ -s lib.tar.gz ]; then
+            tar -xzf lib.tar.gz -C $THEOS/vendor/lib --strip-components=1 || true
+            rm -f lib.tar.gz
+          fi
+
+          # Докачиваем остальные модули vendor
+          for mod in dm.pl logos nic orion swift-support templates; do
             target_dir="$THEOS/vendor/$mod"
-            case "$mod" in
-              headers) target_dir="$THEOS/vendor/include" ;;
-            esac
-            if [ -z "$(ls -A "$target_dir" 2>/dev/null)" ]; then
-              repo_name="$mod"
-              curl -fL "https://github.com/theos/${repo_name}/archive/refs/heads/master.tar.gz" -o mod.tar.gz || true
-              if [ -f mod.tar.gz ] && [ -s mod.tar.gz ]; then
-                mkdir -p "$target_dir"
-                tar -xzf mod.tar.gz -C "$target_dir" --strip-components=1 || true
-                rm -f mod.tar.gz
-              fi
+            mkdir -p "$target_dir"
+            curl -fL "https://github.com/theos/${mod}/archive/refs/heads/master.tar.gz" -o mod.tar.gz || true
+            if [ -f mod.tar.gz ] && [ -s mod.tar.gz ]; then
+              tar -xzf mod.tar.gz -C "$target_dir" --strip-components=1 || true
+              rm -f mod.tar.gz
             fi
           done
+
+          # Если какой-то модуль всё ещё пуст, пробуем штатный update-theos
+          if [ -z "$(ls -A $THEOS/vendor/include 2>/dev/null)" ] || [ -z "$(ls -A $THEOS/vendor/lib 2>/dev/null)" ]; then
+            "$THEOS/bin/update-theos" || true
+          fi
 
           mkdir -p $THEOS/toolchain/linux/iphone/bin
           curl -fL "https://github.com/sbingner/llvm-project/releases/download/v1000.0.0/linux-x86_64.tar.xz" -o toolchain.tar.xz || true
@@ -73,8 +89,14 @@ jobs:
           cp -r sdks-master/*.sdk $THEOS/sdks/
           rm -rf sdks-master sdks.zip
 
+          echo "=== vendor/include ==="
+          ls -la $THEOS/vendor/include || true
+          echo "=== vendor/lib ==="
+          ls -la $THEOS/vendor/lib || true
+          echo "=== toolchain ==="
           ls -la $THEOS/toolchain/linux/iphone/bin || true
-          ls -la $THEOS/sdks
+          echo "=== sdks ==="
+          ls -la $THEOS/sdks || true
 
       - name: Build .deb package
         run: |
