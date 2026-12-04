@@ -25,16 +25,31 @@ jobs:
       - name: Install build & APT repo tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y fakeroot dpkg-dev apt-utils bzip2 gzip curl unzip clang lld git
+          sudo apt-get install -y fakeroot dpkg-dev apt-utils bzip2 gzip curl unzip tar xz-utils git python3 make perl
 
-      - name: Setup Theos and iOS SDK
+      - name: Setup Theos, Toolchain & iOS SDK
         run: |
           export THEOS=~/theos
           git clone --recursive https://github.com/theos/theos.git $THEOS
+
+          mkdir -p $THEOS/toolchain
+          TOOLCHAIN_URL=$(curl -s https://api.github.com/repos/theos/toolchain/releases/latest | grep -o '"browser_download_url": *"[^"]*linux[^"]*x86_64[^"]*"' | head -n 1 | cut -d'"' -f4)
+          if [ -z "$TOOLCHAIN_URL" ]; then
+            TOOLCHAIN_URL=$(curl -s https://api.github.com/repos/theos/toolchain/releases/latest | grep -o '"browser_download_url": *"[^"]*linux[^"]*"' | head -n 1 | cut -d'"' -f4)
+          fi
+          echo "Downloading toolchain from: $TOOLCHAIN_URL"
+          curl -L "$TOOLCHAIN_URL" -o toolchain.tar.xz
+          tar -xf toolchain.tar.xz -C $THEOS/toolchain
+          rm -f toolchain.tar.xz
+
           curl -LO https://github.com/theos/sdks/archive/master.zip
           unzip -q master.zip
-          mv sdks-master/*.sdk $THEOS/sdks/
+          mkdir -p $THEOS/sdks
+          cp -r sdks-master/*.sdk $THEOS/sdks/
           rm -rf sdks-master master.zip
+
+          ls -la $THEOS/toolchain
+          ls -la $THEOS/sdks
 
       - name: Build .deb package
         run: |
