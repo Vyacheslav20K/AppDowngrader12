@@ -8,7 +8,7 @@ on:
 env:
   THEOS: /home/runner/theos
   THEOS_MAKE_PATH: /home/runner/theos/makefiles
-  LD_LIBRARY_PATH: /usr/local/lib/tinfo5:/lib/x86_64-linux-gnu:/usr/lib/x86_64-linux-gnu
+  LD_LIBRARY_PATH: /usr/local/lib/tinfo5:/usr/local/lib/xml2:/lib/x86_64-linux-gnu:/usr/lib/x86_64-linux-gnu
 
 permissions:
   contents: read
@@ -29,13 +29,15 @@ jobs:
 
       - name: Install build & APT repo tools
         run: |
+          set -e
           sudo apt-get update
           sudo apt-get install -y \
             fakeroot dpkg-dev apt-utils bzip2 gzip xz-utils lzma \
             curl unzip tar git python3 make perl clang lld llvm \
             libxml2 libxml2-dev libtinfo6 || true
 
-          sudo mkdir -p /usr/local/lib/tinfo5
+          sudo mkdir -p /usr/local/lib/tinfo5 /usr/local/lib/xml2
+
           TINFO_URL="http://security.ubuntu.com/ubuntu/pool/universe/n/ncurses/libtinfo5_6.3-2ubuntu0.1_amd64.deb"
           curl -fL "$TINFO_URL" -o /tmp/libtinfo5.deb || \
             curl -fL "http://archive.ubuntu.com/ubuntu/pool/universe/n/ncurses/libtinfo5_6.3-2_amd64.deb" -o /tmp/libtinfo5.deb || true
@@ -44,11 +46,32 @@ jobs:
             dpkg-deb -x /tmp/libtinfo5.deb /tmp/tinfo5_extract
             find /tmp/tinfo5_extract -name "libtinfo.so.5*" -exec sudo cp -P {} /usr/local/lib/tinfo5/ \;
             find /tmp/tinfo5_extract -name "libtinfo.so.5*" -exec sudo cp -P {} /lib/x86_64-linux-gnu/ \;
-            sudo ldconfig || true
           fi
+
+          if ! find /lib /usr/lib /usr/local/lib -name "libxml2.so.2*" 2>/dev/null | grep -q .; then
+            XML2_URL="http://security.ubuntu.com/ubuntu/pool/main/libx/libxml2/libxml2_2.9.13+dfsg-1ubuntu0.4_amd64.deb"
+            curl -fL "$XML2_URL" -o /tmp/libxml2.deb || \
+              curl -fL "http://archive.ubuntu.com/ubuntu/pool/main/libx/libxml2/libxml2_2.9.13+dfsg-1build2_amd64.deb" -o /tmp/libxml2.deb || true
+
+            if [ -s /tmp/libxml2.deb ]; then
+              dpkg-deb -x /tmp/libxml2.deb /tmp/xml2_extract
+              find /tmp/xml2_extract -name "libxml2.so.2*" -exec sudo cp -P {} /usr/local/lib/xml2/ \;
+              find /tmp/xml2_extract -name "libxml2.so.2*" -exec sudo cp -P {} /lib/x86_64-linux-gnu/ \;
+            fi
+          fi
+
+          if [ ! -e /lib/x86_64-linux-gnu/libxml2.so.2 ]; then
+            ANY_XML=$(find /lib /usr/lib /usr/local/lib -name "libxml2.so*" 2>/dev/null | head -n 1 || true)
+            if [ -n "$ANY_XML" ]; then
+              sudo ln -sf "$ANY_XML" /lib/x86_64-linux-gnu/libxml2.so.2
+            fi
+          fi
+
+          sudo ldconfig || true
 
       - name: Setup Theos, headers and SDKs
         run: |
+          set -e
           mkdir -p "$THEOS" "$THEOS/vendor/include" "$THEOS/vendor/lib" "$THEOS/sdks" "$THEOS/toolchain/linux/iphone"
 
           curl -fL "https://github.com/theos/theos/archive/refs/heads/master.tar.gz" -o theos.tar.gz
@@ -81,21 +104,31 @@ jobs:
 
       - name: Install Linux iOS Toolchain
         run: |
+          set -e
           curl -fL "https://github.com/sbingner/llvm-project/releases/latest/download/linux-ios-arm64e-clang-toolchain.tar.lzma" -o toolchain.tar.lzma
           tar --lzma -xf toolchain.tar.lzma -C "$THEOS/toolchain/linux/iphone" --strip-components=1 || tar --lzma -xf toolchain.tar.lzma -C "$THEOS/toolchain/linux/iphone"
           rm -f toolchain.tar.lzma
-          ls -la "$THEOS/toolchain/linux/iphone/bin" || true
+          ls -la "$THEOS/toolchain/linux/iphone/bin"
+          "$THEOS/toolchain/linux/iphone/bin/clang" --version | head -n 5
 
       - name: Build .deb package with Theos
         run: |
+          set -e
           THEOS="$THEOS" make clean || true
           THEOS="$THEOS" make package FINALPACKAGE=1
+
           mkdir -p packages
           cp -f .theos/obj/*.deb packages/
           ls -lh packages/
 
+          DEB_FILE=$(find packages -name "*.deb" | head -n 1)
+          test -n "$DEB_FILE" && test -s "$DEB_FILE"
+          echo "=== Contents of $DEB_FILE ==="
+          dpkg-deb -c "$DEB_FILE"
+
       - name: Prepare APT repository structure
         run: |
+          set -e
           mkdir -p repo/debs
           cp -f packages/*.deb repo/debs/
           cd repo
@@ -114,6 +147,8 @@ jobs:
             -o "APT::FTPArchive::Release::Components=main" \
             -o "APT::FTPArchive::Release::Description=Vyacheslav20K Repo for iOS 12" \
             release . > Release
+
+          ls -lh Packages Packages.gz Packages.bz2 Release debs/
 
       - name: Upload .deb artifact (backup)
         uses: actions/upload-artifact@v4
