@@ -72,9 +72,7 @@ jobs:
       - name: Setup pinned Theos, headers and SDKs
         run: |
           set -e
-          mkdir -p "$THEOS" "$THEOS/vendor/include" "$THEOS/vendor/lib" "$THEOS/sdks" "$THEOS/toolchain/linux/iphone"
-
-          # Клонируем Theos и откатываем на стабильный коммит конца 2021 года без агрессивных изменений под новые SDK
+          rm -rf "$THEOS"
           git clone --depth 50 https://github.com/theos/theos.git "$THEOS"
           cd "$THEOS"
           COMMIT_HASH=$(git log --before="2022-01-01" -n 1 --format="%H" || true)
@@ -83,6 +81,8 @@ jobs:
             echo "Checked out Theos commit: $COMMIT_HASH"
           fi
           cd "$GITHUB_WORKSPACE"
+
+          mkdir -p "$THEOS/vendor/include" "$THEOS/vendor/lib" "$THEOS/sdks" "$THEOS/toolchain/linux/iphone"
 
           curl -fL "https://github.com/theos/headers/archive/refs/heads/master.tar.gz" -o headers.tar.gz
           tar -xzf headers.tar.gz -C "$THEOS/vendor/include" --strip-components=1
@@ -114,6 +114,7 @@ jobs:
       - name: Install Linux iOS Toolchain
         run: |
           set -e
+          mkdir -p "$THEOS/toolchain/linux/iphone"
           curl -fL "https://github.com/CRKatri/llvm-project/releases/download/swift-5.3.2-RELEASE/swift-5.3.2-RELEASE-ubuntu20.04.tar.zst" -o /tmp/tc.tar.zst || true
           if [ -s /tmp/tc.tar.zst ]; then
             mkdir -p /tmp/tc_extract
@@ -157,8 +158,12 @@ jobs:
       - name: Show compiler errors if build failed
         if: failure()
         run: |
-          echo "=== First 60 error lines ==="
-          grep -n -C 2 "error:" /tmp/build.log | head -n 80 || true
+          if [ -f /tmp/build.log ]; then
+            echo "=== First 60 error lines ==="
+            grep -n -C 2 "error:" /tmp/build.log | head -n 80 || true
+          else
+            echo "No /tmp/build.log found"
+          fi
 
       - name: Prepare APT repository structure
         run: |
