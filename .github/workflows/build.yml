@@ -160,29 +160,29 @@ jobs:
           fi
 
           cat << 'EOF' > /tmp/build_out/pkg/Library/MobileSubstrate/DynamicLibraries/AppDowngrader12.plist
-{
-	Filter = {
-		Bundles = (
-			"com.apple.AppStore",
-			"com.apple.AppStoreFoundation",
-			"com.apple.storekitd"
-		);
-	};
-}
-EOF
+            {
+            	Filter = {
+            		Bundles = (
+            			"com.apple.AppStore",
+            			"com.apple.AppStoreFoundation",
+            			"com.apple.storekitd"
+            		);
+            	};
+            }
+          EOF
 
           PKG_VER="${GITHUB_RUN_NUMBER:-1}.0"
           cat << EOF > /tmp/build_out/pkg/DEBIAN/control
-Package: com.vyacheslav20k.appdowngrader12
-Name: AppDowngrader12
-Version: ${PKG_VER}
-Architecture: iphoneos-arm
-Maintainer: Vyacheslav20K
-Author: Vyacheslav20K
-Section: Tweaks
-Depends: mobilesubstrate, firmware (>= 12.0)
-Description: App downgrade tweak for iOS 12
-EOF
+            Package: com.vyacheslav20k.appdowngrader12
+            Name: AppDowngrader12
+            Version: ${PKG_VER}
+            Architecture: iphoneos-arm
+            Maintainer: Vyacheslav20K
+            Author: Vyacheslav20K
+            Section: Tweaks
+            Depends: mobilesubstrate, firmware (>= 12.0)
+            Description: App downgrade tweak for iOS 12
+          EOF
 
           DEB_NAME="com.vyacheslav20k.appdowngrader12_${PKG_VER}_iphoneos-arm.deb"
           fakeroot dpkg-deb --build -Zgzip /tmp/build_out/pkg "packages/${DEB_NAME}"
