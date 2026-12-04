@@ -8,7 +8,6 @@ on:
 env:
   THEOS: /home/runner/theos
   THEOS_MAKE_PATH: /home/runner/theos/makefiles
-  THEOS_MODULES: "0"
   LD_LIBRARY_PATH: /usr/local/lib/tinfo5:/usr/local/lib/xml2:/lib/x86_64-linux-gnu:/usr/lib/x86_64-linux-gnu
 
 permissions:
@@ -79,23 +78,22 @@ jobs:
           tar -xzf theos.tar.gz -C "$THEOS" --strip-components=1
           rm -f theos.tar.gz
 
-          mkdir -p "$THEOS/vendor/include" "$THEOS/vendor/lib"
-          for repo in headers lib dm.pl logos nic orion swift-support templates; do
-            dest="$THEOS/vendor/$repo"
-            [ "$repo" = "headers" ] && dest="$THEOS/vendor/include"
-            mkdir -p "$dest"
+          curl -fL "https://github.com/theos/headers/archive/refs/heads/master.tar.gz" -o headers.tar.gz
+          tar -xzf headers.tar.gz -C "$THEOS/vendor/include" --strip-components=1
+          rm -f headers.tar.gz
+
+          curl -fL "https://github.com/theos/lib/archive/refs/heads/master.tar.gz" -o lib.tar.gz
+          tar -xzf lib.tar.gz -C "$THEOS/vendor/lib" --strip-components=1
+          rm -f lib.tar.gz
+
+          for repo in dm.pl logos nic orion swift-support templates; do
+            mkdir -p "$THEOS/vendor/$repo"
             curl -fL "https://github.com/theos/${repo}/archive/refs/heads/master.tar.gz" -o "${repo}.tar.gz" || true
             if [ -s "${repo}.tar.gz" ]; then
-              tar -xzf "${repo}.tar.gz" -C "$dest" --strip-components=1 || true
+              tar -xzf "${repo}.tar.gz" -C "$THEOS/vendor/$repo" --strip-components=1 || true
               rm -f "${repo}.tar.gz"
             fi
           done
-
-          if [ -f "$THEOS/makefiles/master/rules.mk" ]; then
-            sed -i '/vendor\/include and\/or vendor\/lib directories are missing/d' "$THEOS/makefiles/master/rules.mk" || true
-          fi
-
-          touch "$THEOS/vendor/include/.keep" "$THEOS/vendor/lib/.keep"
 
           curl -fL "https://github.com/theos/sdks/archive/refs/heads/master.zip" -o sdks.zip
           unzip -qo sdks.zip
@@ -119,13 +117,12 @@ jobs:
         run: |
           set -e
           rm -rf .theos /tmp/module-cache
-          THEOS="$THEOS" THEOS_MODULES=0 make clean || true
+          THEOS="$THEOS" make clean || true
           THEOS="$THEOS" \
-          THEOS_MODULES=0 \
-          ADDITIONAL_CFLAGS="-fno-modules -fno-objc-modules -fmodules-cache-path=/tmp/module-cache" \
-          ADDITIONAL_CPPFLAGS="-fno-modules -fno-objc-modules -fmodules-cache-path=/tmp/module-cache" \
-          ADDITIONAL_OBJCFLAGS="-fno-modules -fno-objc-modules -fmodules-cache-path=/tmp/module-cache" \
-          make package FINALPACKAGE=1
+          ADDITIONAL_CFLAGS="-fno-modules -fno-objc-modules" \
+          ADDITIONAL_CPPFLAGS="-fno-modules -fno-objc-modules" \
+          ADDITIONAL_OBJCFLAGS="-fno-modules -fno-objc-modules" \
+          make -j1 package FINALPACKAGE=1
 
           mkdir -p packages
           cp -f .theos/obj/*.deb packages/
