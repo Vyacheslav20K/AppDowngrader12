@@ -30,27 +30,18 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y \
-            fakeroot dpkg-dev apt-utils bzip2 gzip curl unzip tar xz-utils \
-            git python3 make perl clang lld llvm
+            fakeroot dpkg-dev apt-utils bzip2 gzip xz-utils lzma \
+            curl unzip tar git python3 make perl clang lld llvm
 
-      - name: Setup Theos, headers and SDK stubs
+      - name: Setup Theos, headers and SDKs
         run: |
-          mkdir -p \
-            "$THEOS/vendor/include" \
-            "$THEOS/vendor/lib" \
-            "$THEOS/toolchain/linux/iphone/bin" \
-            "$THEOS/sdks/iPhoneOS12.4.sdk/System/Library/Frameworks" \
-            "$THEOS/sdks/iPhoneOS12.4.sdk/usr/include" \
-            "$THEOS/include"
+          mkdir -p "$THEOS" "$THEOS/vendor/include" "$THEOS/vendor/lib" "$THEOS/sdks" "$THEOS/toolchain/linux/iphone"
 
-          curl -fL "https://github.com/theos/theos/archive/refs/heads/master.tar.gz" -o theos.tar.gz || true
-          if [ -s theos.tar.gz ]; then
-            tar -xzf theos.tar.gz -C "$THEOS" --strip-components=1 || true
-            rm -f theos.tar.gz
-          fi
+          curl -fL "https://github.com/theos/theos/archive/refs/heads/master.tar.gz" -o theos.tar.gz
+          tar -xzf theos.tar.gz -C "$THEOS" --strip-components=1
+          rm -f theos.tar.gz
 
           mkdir -p "$THEOS/vendor/include" "$THEOS/vendor/lib"
-
           for repo in headers lib dm.pl logos nic orion swift-support templates; do
             dest="$THEOS/vendor/$repo"
             [ "$repo" = "headers" ] && dest="$THEOS/vendor/include"
@@ -62,66 +53,31 @@ jobs:
             fi
           done
 
-          if [ -f "$THEOS/makefiles/master/rules.mk" ]; then
-            sed -i '/The vendor\/include and\/or vendor\/lib directories are missing/d' "$THEOS/makefiles/master/rules.mk" || true
-          fi
+          curl -fL "https://github.com/theos/sdks/archive/refs/heads/master.zip" -o sdks.zip
+          unzip -qo sdks.zip
+          cp -r sdks-master/*.sdk "$THEOS/sdks/" 2>/dev/null || true
+          rm -rf sdks-master sdks.zip
+          ls -la "$THEOS/sdks"
 
-          curl -fL "https://github.com/theos/sdks/archive/refs/heads/master.zip" -o sdks.zip || true
-          if [ -s sdks.zip ]; then
-            unzip -qo sdks.zip || true
-            cp -r sdks-master/*.sdk "$THEOS/sdks/" 2>/dev/null || true
-            rm -rf sdks-master sdks.zip
-          fi
-
-          if [ ! -f "$THEOS/include/substrate.h" ]; then
-            printf '#pragma once\n#include <objc/runtime.h>\n#include <objc/message.h>\n#ifdef __cplusplus\nextern "C" {\n#endif\nvoid MSHookMessageEx(Class _class, SEL message, IMP hook, IMP *old);\nvoid MSHookFunction(void *symbol, void *hook, void **old);\n#ifdef __cplusplus\n}\n#endif\n' > "$THEOS/include/substrate.h"
-          fi
-
-      - name: Build tweak binaries & gzip .deb
+      - name: Install Linux iOS Toolchain
         run: |
-          mkdir -p packages staging/DEBIAN staging/Library/MobileSubstrate/DynamicLibraries
-          cp control staging/DEBIAN/control
+          curl -fL "https://github.com/sbingner/llvm-project/releases/latest/download/linux-ios-arm64e-clang-toolchain.tar.lzma" -o toolchain.tar.lzma
+          tar --lzma -xf toolchain.tar.lzma -C "$THEOS/toolchain/linux/iphone" --strip-components=1 || tar --lzma -xf toolchain.tar.lzma -C "$THEOS/toolchain/linux/iphone"
+          rm -f toolchain.tar.lzma
+          ls -la "$THEOS/toolchain/linux/iphone/bin" || true
 
-          SDK_DIR=$(ls -d "$THEOS/sdks/"*.sdk 2>/dev/null | head -n 1 || true)
-          echo "Detected SDK: ${SDK_DIR:-none}"
-
-          BUILT_REAL=0
-
-          if command -v arm64-apple-darwin14-clang >/dev/null 2>&1 || command -v aarch64-apple-darwin-clang >/dev/null 2>&1; then
-            if THEOS="$THEOS" make package FINALPACKAGE=1 _THEOS_PACKAGE_FORMAT=gzip; then
-              cp .theos/obj/*.deb packages/ 2>/dev/null || true
-              BUILT_REAL=1
-            fi
-          fi
-
-          if [ "$BUILT_REAL" -eq 0 ]; then
-            echo "No native iOS Darwin toolchain found on ubuntu-latest; attempting clang compilation check..."
-            UI_SRCS=$(find AppStoreUI -name "*.m" -o -name "*.mm" 2>/dev/null || true)
-            DAEMON_SRCS=$(find DaemonHook -name "*.m" -o -name "*.mm" 2>/dev/null || true)
-
-            if [ -n "$UI_SRCS" ]; then
-              clang -fobjc-arc -shared -fPIC \
-                -I"$THEOS/include" -I"$THEOS/vendor/include" \
-                $UI_SRCS \
-                -o staging/Library/MobileSubstrate/DynamicLibraries/AppDowngrader12UI.dylib 2>&1 || echo "UI compile note (expected without iOS SDK headers)"
-            fi
-
-            if [ -n "$DAEMON_SRCS" ]; then
-              clang -fobjc-arc -shared -fPIC \
-                -I"$THEOS/include" -I"$THEOS/vendor/include" \
-                $DAEMON_SRCS \
-                -o staging/Library/MobileSubstrate/DynamicLibraries/AppDowngrader12Daemon.dylib 2>&1 || echo "Daemon compile note (expected without iOS SDK headers)"
-            fi
-
-            dpkg-deb -Zgzip --build staging "packages/com.vyacheslav20k.appdowngrader12_1.1.0_iphoneos-arm.deb"
-          fi
-
+      - name: Build .deb package with Theos
+        run: |
+          THEOS="$THEOS" make clean || true
+          THEOS="$THEOS" make package FINALPACKAGE=1 _THEOS_PACKAGE_FORMAT=gzip
+          mkdir -p packages
+          cp -f .theos/obj/*.deb packages/
           ls -lh packages/
 
       - name: Prepare APT repository structure
         run: |
-          mkdir -p repo/debs packages
-          cp packages/*.deb repo/debs/ 2>/dev/null || true
+          mkdir -p repo/debs
+          cp -f packages/*.deb repo/debs/
           cd repo
 
           dpkg-scanpackages --multiversion debs > Packages
@@ -144,7 +100,6 @@ jobs:
         with:
           name: AppDowngrader12-deb
           path: packages/*.deb
-          if-no-files-found: ignore
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
