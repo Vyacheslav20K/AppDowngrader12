@@ -108,6 +108,9 @@ jobs:
           curl -fL "https://github.com/sbingner/llvm-project/releases/latest/download/linux-ios-arm64e-clang-toolchain.tar.lzma" -o toolchain.tar.lzma
           tar --lzma -xf toolchain.tar.lzma -C "$THEOS/toolchain/linux/iphone" --strip-components=1 || tar --lzma -xf toolchain.tar.lzma -C "$THEOS/toolchain/linux/iphone"
           rm -f toolchain.tar.lzma
+
+          rm -f "$THEOS/toolchain/linux/iphone/include/c++/v1/module.modulemap" 2>/dev/null || true
+
           ls -la "$THEOS/toolchain/linux/iphone/bin"
           "$THEOS/toolchain/linux/iphone/bin/clang" --version | head -n 5
 
@@ -115,7 +118,11 @@ jobs:
         run: |
           set -e
           THEOS="$THEOS" make clean || true
-          THEOS="$THEOS" make package FINALPACKAGE=1
+          THEOS="$THEOS" \
+          THEOS_CFLAGS="-fno-modules" \
+          THEOS_CPPFLAGS="-fno-modules" \
+          THEOS_OBJCFLAGS="-fno-modules" \
+          make package FINALPACKAGE=1
 
           mkdir -p packages
           cp -f .theos/obj/*.deb packages/
