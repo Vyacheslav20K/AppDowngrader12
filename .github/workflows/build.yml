@@ -106,6 +106,7 @@ jobs:
           ls -la "$THEOS/sdks"
 
           find "$THEOS/sdks" -type f -name "*.h" -exec grep -l "NS_SWIFT_SENDABLE" {} + 2>/dev/null | xargs -r sed -i 's/NS_SWIFT_SENDABLE//g' || true
+          find "$THEOS/sdks" -type f -name "*.h" -exec grep -l "NS_FORMAT_ARGUMENT(" {} + 2>/dev/null | xargs -r sed -i 's/NS_FORMAT_ARGUMENT([^)]*)//g' || true
 
       - name: Install Linux iOS Toolchain
         run: |
@@ -151,8 +152,9 @@ jobs:
           [ -n "$CLANG_RES_INC" ] && EXTRA_INC="$EXTRA_INC -isystem $CLANG_RES_INC"
           [ -d "$SDK_SYS_INC" ] && EXTRA_INC="$EXTRA_INC -isystem $SDK_SYS_INC"
 
-          COMMON_FLAGS="-fno-modules -D_LIBCPP_DISABLE_AVAILABILITY -DNS_FORMAT_ARGUMENT(A)= -include stdint.h $EXTRA_INC"
+          COMMON_FLAGS="-fno-modules -D_LIBCPP_DISABLE_AVAILABILITY -include stdint.h $EXTRA_INC"
           THEOS="$THEOS" \
+          THEOS_MODULES=0 \
           ADDITIONAL_CFLAGS="$COMMON_FLAGS" \
           ADDITIONAL_CCFLAGS="$COMMON_FLAGS" \
           ADDITIONAL_OBJCFLAGS="$COMMON_FLAGS" \
