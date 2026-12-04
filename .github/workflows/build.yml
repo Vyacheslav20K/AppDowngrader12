@@ -31,7 +31,14 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y \
             fakeroot dpkg-dev apt-utils bzip2 gzip xz-utils lzma \
-            curl unzip tar git python3 make perl clang lld llvm
+            curl unzip tar git python3 make perl clang lld llvm libtinfo6 || true
+          sudo apt-get install -y libtinfo5 || {
+            LIB6=$(find /usr/lib /lib -name "libtinfo.so.6*" 2>/dev/null | head -n 1 || true)
+            if [ -n "$LIB6" ]; then
+              sudo ln -sf "$LIB6" /usr/lib/x86_64-linux-gnu/libtinfo.so.5
+              sudo ldconfig
+            fi
+          }
 
       - name: Setup Theos, headers and SDKs
         run: |
