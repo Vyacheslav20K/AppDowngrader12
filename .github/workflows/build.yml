@@ -41,7 +41,7 @@ jobs:
             curl -fsSL "http://archive.ubuntu.com/ubuntu/pool/universe/n/ncurses/libtinfo5_6.3-2_amd64.deb" -o /tmp/tinfo5.deb || true
           if [ -s /tmp/tinfo5.deb ]; then
             dpkg-deb -x /tmp/tinfo5.deb /tmp/tinfo5_ext
-            cp -P /tmp/tinfo5_ext/**/libtinfo.so.5* /usr/local/lib/tinfo5/ /lib/x86_64-linux-gnu/ 2>/dev/null || true
+            find /tmp/tinfo5_ext -name "libtinfo.so.5*" -exec sudo cp -P {} /usr/local/lib/tinfo5/ /lib/x86_64-linux-gnu/ \; 2>/dev/null || true
           fi
 
           if ! find /lib /usr/lib /usr/local/lib -name "libxml2.so.2*" 2>/dev/null | grep -q .; then
@@ -49,7 +49,7 @@ jobs:
               curl -fsSL "http://archive.ubuntu.com/ubuntu/pool/main/libx/libxml2/libxml2_2.9.13+dfsg-1build2_amd64.deb" -o /tmp/xml2.deb || true
             if [ -s /tmp/xml2.deb ]; then
               dpkg-deb -x /tmp/xml2.deb /tmp/xml2_ext
-              cp -P /tmp/xml2_ext/**/libxml2.so.2* /usr/local/lib/xml2/ /lib/x86_64-linux-gnu/ 2>/dev/null || true
+              find /tmp/xml2_ext -name "libxml2.so.2*" -exec sudo cp -P {} /usr/local/lib/xml2/ /lib/x86_64-linux-gnu/ \; 2>/dev/null || true
             fi
           fi
 
@@ -81,7 +81,7 @@ jobs:
       - name: Build tweak & .deb
         run: |
           set -e
-          rm -rf /tmp/build_out /tmp/build.log packages
+          rm -rf /tmp/build_out packages
           mkdir -p /tmp/build_out/pkg/DEBIAN /tmp/build_out/pkg/Library/MobileSubstrate/DynamicLibraries packages
 
           SDK_PATH=""
@@ -116,6 +116,7 @@ jobs:
             esac
 
             obj="/tmp/build_out/obj_${IDX}.o"
+            echo "=== Compiling $src -> $obj ==="
             "$CLANG_CXX" \
               -target arm64-apple-ios12.0 \
               -isysroot "$SDK_PATH" \
@@ -126,7 +127,7 @@ jobs:
               -F/tmp/vendor_lib \
               -F"$SDK_PATH/System/Library/Frameworks" \
               -F"$SDK_PATH/System/Library/PrivateFrameworks" \
-              -c "$in_file" -o "$obj" 2>&1 | tee -a /tmp/build.log
+              -c "$in_file" -o "$obj"
             OBJS="$OBJS $obj"
             IDX=$((IDX + 1))
           done
@@ -134,11 +135,11 @@ jobs:
           SUBSTRATE_LIB=$(find /tmp/vendor_lib -name "libsubstrate.dylib" -o -name "CydiaSubstrate" 2>/dev/null | head -n 1 || true)
           SUBSTRATE_FLAG=""
           if [ -n "$SUBSTRATE_LIB" ]; then
-            SUBSTRATE_DIR=$(dirname "$SUBSTRATE_LIB")
-            SUBSTRATE_FLAG="-L$SUBSTRATE_DIR -lsubstrate"
+            SUBSTRATE_FLAG="-L$(dirname "$SUBSTRATE_LIB") -lsubstrate"
           fi
 
           DYLIB="/tmp/build_out/pkg/Library/MobileSubstrate/DynamicLibraries/AppDowngrader12.dylib"
+          echo "=== Linking $DYLIB ==="
           "$CLANG_CXX" \
             -target arm64-apple-ios12.0 \
             -isysroot "$SDK_PATH" \
@@ -149,11 +150,14 @@ jobs:
             $SUBSTRATE_FLAG \
             -framework Foundation \
             -framework UIKit \
+            -lobjc \
+            -Wl,-undefined,dynamic_lookup \
             $OBJS \
-            -o "$DYLIB" 2>&1 | tee -a /tmp/build.log
+            -o "$DYLIB"
 
           if [ -x "$TC_ROOT/bin/ldid" ]; then
-            "$TC_ROOT/bin/ldid" -S "$DYLIB" >/dev/null 2>&1 || true
+            echo "=== Signing $DYLIB ==="
+            "$TC_ROOT/bin/ldid" -S "$DYLIB" || true
           fi
 
           cat << 'EOF' > /tmp/build_out/pkg/Library/MobileSubstrate/DynamicLibraries/AppDowngrader12.plist
@@ -182,13 +186,10 @@ jobs:
           EOF
 
           DEB_NAME="com.vyacheslav20k.appdowngrader12_${PKG_VER}_iphoneos-arm.deb"
+          echo "=== Packaging $DEB_NAME ==="
           fakeroot dpkg-deb --build -Zgzip /tmp/build_out/pkg "packages/${DEB_NAME}"
           ls -lh "packages/${DEB_NAME}"
-
-      - name: Show log tail on failure
-        if: failure()
-        run: |
-          [ -f /tmp/build.log ] && tail -n 60 /tmp/build.log || true
+          dpkg-deb -c "packages/${DEB_NAME}"
 
       - name: Prepare APT repository
         run: |
@@ -211,6 +212,8 @@ jobs:
             -o "APT::FTPArchive::Release::Components=main" \
             -o "APT::FTPArchive::Release::Description=Vyacheslav20K Repo for iOS 12" \
             release . > Release
+
+          ls -la
 
       - name: Upload .deb artifact
         uses: actions/upload-artifact@v4
