@@ -8,6 +8,7 @@ on:
 env:
   THEOS: /home/runner/theos
   THEOS_MAKE_PATH: /home/runner/theos/makefiles
+  LD_LIBRARY_PATH: /usr/local/lib/tinfo5:/lib/x86_64-linux-gnu:/usr/lib/x86_64-linux-gnu
 
 permissions:
   contents: read
@@ -33,19 +34,18 @@ jobs:
             fakeroot dpkg-dev apt-utils bzip2 gzip xz-utils lzma \
             curl unzip tar git python3 make perl clang lld llvm \
             libxml2 libxml2-dev libtinfo6 || true
-          sudo apt-get install -y libtinfo5 || {
-            LIB6=$(find /usr/lib /lib -name "libtinfo.so.6*" 2>/dev/null | head -n 1 || true)
-            if [ -n "$LIB6" ]; then
-              sudo ln -sf "$LIB6" /usr/lib/x86_64-linux-gnu/libtinfo.so.5
-            fi
-          }
-          if [ ! -e /usr/lib/x86_64-linux-gnu/libxml2.so.2 ]; then
-            LIBXML=$(find /usr/lib /lib -name "libxml2.so*" 2>/dev/null | head -n 1 || true)
-            if [ -n "$LIBXML" ]; then
-              sudo ln -sf "$LIBXML" /usr/lib/x86_64-linux-gnu/libxml2.so.2
-            fi
+
+          sudo mkdir -p /usr/local/lib/tinfo5
+          TINFO_URL="http://security.ubuntu.com/ubuntu/pool/universe/n/ncurses/libtinfo5_6.3-2ubuntu0.1_amd64.deb"
+          curl -fL "$TINFO_URL" -o /tmp/libtinfo5.deb || \
+            curl -fL "http://archive.ubuntu.com/ubuntu/pool/universe/n/ncurses/libtinfo5_6.3-2_amd64.deb" -o /tmp/libtinfo5.deb || true
+
+          if [ -s /tmp/libtinfo5.deb ]; then
+            dpkg-deb -x /tmp/libtinfo5.deb /tmp/tinfo5_extract
+            find /tmp/tinfo5_extract -name "libtinfo.so.5*" -exec sudo cp -P {} /usr/local/lib/tinfo5/ \;
+            find /tmp/tinfo5_extract -name "libtinfo.so.5*" -exec sudo cp -P {} /lib/x86_64-linux-gnu/ \;
+            sudo ldconfig || true
           fi
-          sudo ldconfig || true
 
       - name: Setup Theos, headers and SDKs
         run: |
