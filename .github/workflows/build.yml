@@ -30,7 +30,27 @@ jobs:
       - name: Setup Theos, Toolchain & iOS SDK
         run: |
           export THEOS=~/theos
-          git clone --recursive https://github.com/theos/theos.git $THEOS
+          mkdir -p $THEOS
+
+          curl -fL "https://github.com/theos/theos/archive/refs/heads/master.tar.gz" -o theos.tar.gz
+          tar -xzf theos.tar.gz -C $THEOS --strip-components=1
+          rm -f theos.tar.gz
+
+          for mod in dm.pl headers lib logos nic orion swift-support templates; do
+            target_dir="$THEOS/vendor/$mod"
+            case "$mod" in
+              headers) target_dir="$THEOS/vendor/include" ;;
+            esac
+            if [ -z "$(ls -A "$target_dir" 2>/dev/null)" ]; then
+              repo_name="$mod"
+              curl -fL "https://github.com/theos/${repo_name}/archive/refs/heads/master.tar.gz" -o mod.tar.gz || true
+              if [ -f mod.tar.gz ] && [ -s mod.tar.gz ]; then
+                mkdir -p "$target_dir"
+                tar -xzf mod.tar.gz -C "$target_dir" --strip-components=1 || true
+                rm -f mod.tar.gz
+              fi
+            fi
+          done
 
           mkdir -p $THEOS/toolchain/linux/iphone/bin
           curl -fL "https://github.com/sbingner/llvm-project/releases/download/v1000.0.0/linux-x86_64.tar.xz" -o toolchain.tar.xz || true
@@ -39,7 +59,6 @@ jobs:
             rm -f toolchain.tar.xz
           fi
 
-          # Если бинарники легли глубже или под другим именем, пробрасываем их в ожидаемый путь Theos
           if [ ! -f "$THEOS/toolchain/linux/iphone/bin/clang" ]; then
             FOUND_CLANG=$(find $THEOS/toolchain -name "clang" -type f 2>/dev/null | head -n 1)
             if [ -n "$FOUND_CLANG" ]; then
@@ -48,7 +67,7 @@ jobs:
             fi
           fi
 
-          curl -fL "https://github.com/theos/sdks/archive/master.zip" -o sdks.zip
+          curl -fL "https://github.com/theos/sdks/archive/refs/heads/master.zip" -o sdks.zip
           unzip -q sdks.zip
           mkdir -p $THEOS/sdks
           cp -r sdks-master/*.sdk $THEOS/sdks/
