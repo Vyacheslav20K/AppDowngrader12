@@ -1,0 +1,9 @@
+Package: com.vyacheslav20k.appdowngrader12
+Name: AppDowngrader12
+Version: 1.1.0
+Architecture: iphoneos-arm
+Description: Откат версий приложений в App Store (авто-список + ручной Build ID) для iOS 12.
+Maintainer: Vyacheslav20K
+Author: Vyacheslav20K
+Section: Tweaks
+Depends: mobilesubstrate (>= 0.9.5000), firmware (>= 12.0), firmware (<< 13.0)
