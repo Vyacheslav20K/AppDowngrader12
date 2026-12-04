@@ -33,7 +33,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq \
             fakeroot dpkg-dev apt-utils bzip2 gzip xz-utils lzma \
-            curl unzip tar perl libxml2 libtinfo6 || true
+            curl unzip tar perl python3 libxml2 libtinfo6 || true
 
           sudo mkdir -p /usr/local/lib/tinfo5 /usr/local/lib/xml2
 
@@ -159,30 +159,29 @@ jobs:
             "$TC_ROOT/bin/ldid" -S "$DYLIB" || true
           fi
 
-          cat << 'EOF' > /tmp/build_out/pkg/Library/MobileSubstrate/DynamicLibraries/AppDowngrader12.plist
-{
-	Filter = {
-		Bundles = (
-			"com.apple.AppStore",
-			"com.apple.AppStoreFoundation",
-			"com.apple.storekitd"
-		);
-	};
-}
-EOF
-
           PKG_VER="${GITHUB_RUN_NUMBER:-1}.0"
-          cat << EOF > /tmp/build_out/pkg/DEBIAN/control
-Package: com.vyacheslav20k.appdowngrader12
-Name: AppDowngrader12
-Version: ${PKG_VER}
-Architecture: iphoneos-arm
-Maintainer: Vyacheslav20K
-Author: Vyacheslav20K
-Section: Tweaks
-Depends: mobilesubstrate, firmware (>= 12.0)
-Description: App downgrade tweak for iOS 12
-EOF
+          python3 - "$PKG_VER" << 'PY'
+          import sys
+          ver = sys.argv[1]
+          plist_path = "/tmp/build_out/pkg/Library/MobileSubstrate/DynamicLibraries/AppDowngrader12.plist"
+          with open(plist_path, "w", encoding="utf-8") as f:
+              f.write('{\n\tFilter = {\n\t\tBundles = (\n\t\t\t"com.apple.AppStore",\n\t\t\t"com.apple.AppStoreFoundation",\n\t\t\t"com.apple.storekitd"\n\t\t);\n\t};\n}\n')
+
+          control_path = "/tmp/build_out/pkg/DEBIAN/control"
+          control_text = (
+              "Package: com.vyacheslav20k.appdowngrader12\n"
+              "Name: AppDowngrader12\n"
+              f"Version: {ver}\n"
+              "Architecture: iphoneos-arm\n"
+              "Maintainer: Vyacheslav20K\n"
+              "Author: Vyacheslav20K\n"
+              "Section: Tweaks\n"
+              "Depends: mobilesubstrate, firmware (>= 12.0)\n"
+              "Description: App downgrade tweak for iOS 12\n"
+          )
+          with open(control_path, "w", encoding="utf-8") as f:
+              f.write(control_text)
+          PY
 
           DEB_NAME="com.vyacheslav20k.appdowngrader12_${PKG_VER}_iphoneos-arm.deb"
           echo "=== Packaging $DEB_NAME ==="
