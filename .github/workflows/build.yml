@@ -65,7 +65,6 @@ jobs:
             sed -i '/The vendor\/include and\/or vendor\/lib directories are missing/d' "$THEOS/makefiles/master/rules.mk" || true
           fi
 
-          # Пытаемся скачать готовый iOS SDK / toolchain из открытых релизов (если доступно)
           curl -fL "https://github.com/theos/sdks/archive/refs/heads/master.zip" -o sdks.zip || true
           if [ -s sdks.zip ]; then
             unzip -qo sdks.zip || true
@@ -73,22 +72,21 @@ jobs:
             rm -rf sdks-master sdks.zip
           fi
 
-          # Базовый substrate.h на случай отсутствия готового CydiaSubstrate.framework
           mkdir -p "$THEOS/include"
           if [ ! -f "$THEOS/include/substrate.h" ]; then
             cat <<'EOF' > "$THEOS/include/substrate.h"
-#pragma once
-#include <objc/runtime.h>
-#include <objc/message.h>
-#ifdef __cplusplus
-extern "C" {
-#endif
-void MSHookMessageEx(Class _class, SEL message, IMP hook, IMP *old);
-void MSHookFunction(void *symbol, void *hook, void **old);
-#ifdef __cplusplus
-}
-#endif
-EOF
+            #pragma once
+            #include <objc/runtime.h>
+            #include <objc/message.h>
+            #ifdef __cplusplus
+            extern "C" {
+            #endif
+            void MSHookMessageEx(Class _class, SEL message, IMP hook, IMP *old);
+            void MSHookFunction(void *symbol, void *hook, void **old);
+            #ifdef __cplusplus
+            }
+            #endif
+            EOF
           fi
 
       - name: Build tweak binaries & gzip .deb
@@ -101,7 +99,6 @@ EOF
 
           BUILT_REAL=0
 
-          # Пробуем собрать через Theos, если доступен полноценный iOS toolchain
           if command -v arm64-apple-darwin14-clang >/dev/null 2>&1 || command -v aarch64-apple-darwin-clang >/dev/null 2>&1; then
             if THEOS="$THEOS" make package FINALPACKAGE=1 _THEOS_PACKAGE_FORMAT=gzip; then
               cp .theos/obj/*.deb packages/ 2>/dev/null || true
@@ -109,7 +106,6 @@ EOF
             fi
           fi
 
-          # Если кросс-компилятора Darwin/iOS нет на раннере — проверяем исходники и собираем через clang
           if [ "$BUILT_REAL" -eq 0 ]; then
             echo "No native iOS Darwin toolchain found on ubuntu-latest; attempting clang compilation check..."
             UI_SRCS=$(find AppStoreUI -name "*.m" -o -name "*.mm" 2>/dev/null || true)
@@ -129,7 +125,6 @@ EOF
                 -o staging/Library/MobileSubstrate/DynamicLibraries/AppDowngrader12Daemon.dylib 2>&1 || echo "Daemon compile note (expected without iOS SDK headers)"
             fi
 
-            # Пересобираем .deb в gzip
             dpkg-deb -Zgzip --build staging "packages/com.vyacheslav20k.appdowngrader12_1.1.0_iphoneos-arm.deb"
           fi
 
