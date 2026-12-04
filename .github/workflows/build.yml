@@ -95,6 +95,10 @@ jobs:
             fi
           done
 
+          if [ -f "$THEOS/makefiles/master/rules.mk" ]; then
+            sed -i '/vendor\/include and\/or vendor\/lib directories are missing/d' "$THEOS/makefiles/master/rules.mk" || true
+          fi
+
           curl -fL "https://github.com/theos/sdks/archive/refs/heads/master.zip" -o sdks.zip
           unzip -qo sdks.zip
           cp -r sdks-master/*.sdk "$THEOS/sdks/" 2>/dev/null || true
@@ -120,7 +124,7 @@ jobs:
           THEOS="$THEOS" make clean || true
           THEOS="$THEOS" \
           ADDITIONAL_CFLAGS="-fno-modules -fno-objc-modules" \
-          ADDITIONAL_CPPFLAGS="-fno-modules -fno-objc-modules" \
+          ADDITIONAL_CCFLAGS="-fno-modules -fno-objc-modules" \
           ADDITIONAL_OBJCFLAGS="-fno-modules -fno-objc-modules" \
           make -j1 package FINALPACKAGE=1
 
